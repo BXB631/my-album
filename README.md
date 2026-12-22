@@ -18,7 +18,7 @@
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License">
-  <img src="https://img.shields.io/badge/version-2.0.1-blue" alt="Version 2.0.0">
+  <img src="https://img.shields.io/badge/version-2.1.0-blue" alt="Version 2.1.0">
 </p>
 
 ## 功能
@@ -35,7 +35,7 @@
 - 日期标题显示当天主要城市
 - 显示缓存占用，缓存清理分成三档（缩略图 / 打开的图片视频 / 全部）
 - HEVC 视频优先直出（系统能解就不转码），失败自动回退转码
-- 大文件夹使用 JSON 索引、增量扫描和分天渐进加载
+- 每个图库独立保存 SQLite 索引，支持增量扫描和分天渐进加载
 
 ## 实况照片
 
@@ -72,7 +72,8 @@ pnpm audit:live "E:\照片根目录" --verify 30
 ```text
 data\
   settings.json          当前照片文件夹
-  library-index.json     图库索引
+  libraries.sqlite       多图库索引
+  library-index.json     旧版索引，升级时保留
 cache\
   thumbnails\            缩略图（照片墙 + 视频封面）
   previews\              预览图（打开图片时生成的大图）
@@ -90,7 +91,7 @@ cache\
 | --- | --- | --- |
 | **缩略图缓存** | `cache\thumbnails\`（照片墙小图、视频封面） | 浏览时重新生成；大相册会重算一轮，会慢一些 |
 | **打开的图片 / 视频缓存** | `cache\previews\` + `cache\videos\`（打开过的大图预览、视频转码结果） | 下次打开这些图片/视频时重新生成 |
-| **全部缓存** | 整个 `cache\`（还包括播放列表等零碎文件） | 上面两项都发生 |
+| **全部缓存** | 上述两项和 `cache\playlists\`，保留运行端口与日志 | 上面两项都发生 |
 
 三档都**不会删除原始照片**，也不会动索引和文件夹设置。举例（一个真实缓存目录）：
 
@@ -210,30 +211,16 @@ Chromium 对它的顶层导航一律改成下载，连 H.264 的 `.mov` 也一�
 
 ## 性能设计
 
-2.0 的照片墙改成**流式加载**：先拿总数和扫描进度，立刻铺占位格，只渲染可视区附近的块，
-按块取数据，缩略图按"离视口中心近"的优先级排队取。所以：
+2.1.0 会先展示文件名和基础日期，再补齐拍摄时间、设备、位置和视频信息。扫描完成后按拍摄日期分组，尽量让当前浏览的照片留在原位。取消扫描后可继续浏览已发现的项目。
 
-- 冷扫描期间就能看到照片陆续出现，不用等整轮扫描结束
-- 扫描期照片按"发现顺序"铺在占位块里（**不做按日期分组**，扫完才分成一天一组 ——
-  这是为了不给每轮轮询增加"重算分段 + 重排已铺好的块"的开销）
-- 左侧年/月目录在扫描期就出现（边扫边长），扫描期直接点年/月也能过滤
-- 实况照片的配对在**目录列表阶段**就定好了（纯文件名运算），所以图片一进格子就带 LIVE 角标、
-  伴随 MOV 从头到尾不占格子 —— 不会出现"扫到一半多出一格、扫完又少一格"
-- 浏览时只保留当前窗口的数据，内存占用与图库规模解耦
-- 取消扫描会保留下已完成的部分，可以继续浏览
-- 详细设计见 [docs/LOADING-2.0.md](docs/LOADING-2.0.md)
+- 优先请求屏幕内的缩略图。快速滚动期间暂停分发新请求，停下后补齐当前屏幕，空闲时再准备附近照片和视频封面。
+- 连续翻页时按方向预加载一张 HEIC，悬停实况照片时提前缓冲视频。
+- HEIC 转换最多使用 4 个工作线程。缩略图和大图可共享中间 JPEG，最多保留 24 张、48 MiB，每张最多 30 秒。
+- 应用在 `data/libraries.sqlite` 中按图库路径分别保存快照，自动读取并保留旧版 `library-index.json`。缺少 `node:sqlite` 的旧版 Node.js 使用分图库 JSON 文件。
+- 重新打开图库会核对目录变化。若用其他软件覆盖了照片，请点“刷新”，程序会核对每个文件的大小和修改时间，仅重新解析变化的文件。两项都没变的覆盖无法识别。
+- [2.1.0 加载测试与实现说明](docs/PERFORMANCE-2.1.md) 记录了测量方法和结果。旧版实现见 [2.0 架构文档](docs/LOADING-2.0.md)。
 
-第一次打开一个新的超大文件夹时，程序仍然要完整读取一次目录和拍摄信息；之后会复用索引：
-
-- 图库索引保存在 `data/library-index.json`
-- 重启后直接读取索引，不重新读取 EXIF
-- 目录没有新增、删除或改名时，刷新只比对目录签名
-- 新增文件时只读取新增或变化的项目
-- 视频信息用 FFmpeg 只读文件头，不再整段载入
-- HEIC 解码放在 4 个 worker 线程中，不阻塞主界面
-- 缩略图为 320px，JPEG 质量 65
-
-索引损坏或需要强制重建时，退出应用，删除 `%APPDATA%\MyAlbum\data\library-index.json`，再打开应用。
+若需重建所有图库的索引，先退出应用，将数据目录里的 `libraries.sqlite` 和可能存在的 `library-index.json` 移到备份目录，再重新打开图库。安装版和免安装版的 `data` 通常就在 `MyAlbum.exe` 旁边。
 
 “清理缓存”分三档，各自只删自己那一份（缩略图 / 打开的图片视频 / 全部），不会删除原始照片，也不会删除索引和文件夹设置。
 
@@ -302,7 +289,7 @@ $env:MY_ALBUM_SIGN_PASSWORD = "……"
 pnpm run pack
 ```
 
-核验签名：`Get-AuthenticodeSignature .\我的相册-2.0.1-安装包.exe | Format-List Status,SignerCertificate`
+核验签名：`Get-AuthenticodeSignature .\我的相册-2.1.0-安装包.exe | Format-List Status,SignerCertificate`
 （自签证书会显示 `UnknownError` + "not trusted by the trust provider" —— 签名在，但链不受信任，正常。）
 
 安装包怎么用：
@@ -425,7 +412,7 @@ docs/PUBLISHING.md      发布步骤
 
 **首次打开很慢**
 
-第一次读取超大文件夹需要完整扫描一次。以后启动会使用 JSON 索引。
+第一次读取超大文件夹需要完整扫描一次。以后启动会使用该图库的独立索引。
 
 **视频没有用 PotPlayer 打开**
 

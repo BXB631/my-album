@@ -881,6 +881,7 @@ function createLiveBadge(label = '实况') {
 function attachLivePreview(card, item) {
   let video = null;
   let timer = null;
+  let playTimer = null;
   // 直出尝试的兜底定时器：报错不用它，卡住才用它
   let directTimer = null;
 
@@ -898,6 +899,7 @@ function attachLivePreview(card, item) {
     }
 
     clearDirectTimer();
+    window.clearTimeout(playTimer);
 
     if (!video) {
       return;
@@ -1002,12 +1004,15 @@ function attachLivePreview(card, item) {
         }, HOVER_DIRECT_TIMEOUT_MS);
       }
 
-      const playPromise = video.play();
-
-      if (playPromise && typeof playPromise.catch === 'function') {
-        playPromise.catch(() => stop());
-      }
-    }, LIVE_HOVER_DELAY);
+      // 停留 180 ms 再开始缓冲，保留原来的 350 ms 悬停播放手感。
+      playTimer = window.setTimeout(() => {
+        if (video && card.isConnected && !isViewerOpen()) {
+          video.play()?.catch(() => stop());
+        } else {
+          stop();
+        }
+      }, LIVE_HOVER_DELAY - 180);
+    }, 180);
   });
 
   card.addEventListener('pointerleave', stop);
@@ -1162,6 +1167,7 @@ function itemRenderKey(item) {
   return [
     item.id,
     item.type,
+    item.thumbUrl,
     item.livePhoto ? 'live' : '-',
     item.liveVideoId || '-',
     item.liveVideoCodec || '-',
@@ -1258,8 +1264,9 @@ function renderFolderNavFrom(data, revision) {
     uncategorizedCount: data.uncategorizedCount || 0,
   };
 
-  if (!isFolderAvailable(activeFolder)) {
+  if (!isFolderAvailable(activeFolder) && streamState?.grouped) {
     activeFolder = 'all';
+    stream.setFilter('all').catch(() => showToast('切换目录失败，请稍后重试'));
   }
 
   renderFolderNavigation(libraryData);
@@ -1337,6 +1344,9 @@ function syncFolderNavigation(info) {
 }
 
 function applyStreamState(info) {
+  if (streamState?.scanning && info.phase === 'ready' && viewerItem) {
+    refreshOpenViewer(viewerItem.id, viewerRenderToken);
+  }
   streamState = info;
   items = loadedItemsInViewOrder();
 
@@ -1799,9 +1809,24 @@ function imageSourceLabelFor(item) {
 // 太大的原图也不预热（几十 MB 的图预热一下比打开还贵），反正有转圈提示兜着。
 const PRELOAD_MAX_BYTES = 8 * 1024 * 1024;
 const preloadedNeighborImages = [];
+let flipDirection = 0;
+let previewTimer;
 
 function preloadNeighbors() {
   preloadedNeighborImages.length = 0;
+  window.clearTimeout(previewTimer);
+  // 确认翻页方向再预热一张，快速翻页时不积压 HEIC 解码。
+  const ahead = flipDirection > 0 ? viewerNextItem : viewerPrevItem;
+  if (flipDirection && isHeifImage(ahead) && ahead.previewUrl &&
+      !(directFirst && imageSourceProven(ahead)) && !navigator.connection?.saveData) {
+    previewTimer = window.setTimeout(() => {
+      if (!isViewerOpen()) return;
+      const next = new Image();
+      next.fetchPriority = 'low';
+      next.src = ahead.previewUrl;
+      preloadedNeighborImages.push(next);
+    }, 220);
+  }
 
   for (const item of [viewerPrevItem, viewerNextItem]) {
     const heifWillShowSource =
@@ -2285,6 +2310,53 @@ function playVideoSource(item, plan, renderToken, { allowFallback }) {
   }
 }
 
+// 扫描完成后补齐拍摄信息和实况按钮，不中断已打开的视频或重置缩放。
+async function refreshOpenViewer(id, token) {
+  loadViewerNeighbors(id);
+  try {
+    const data = await fetchJson('/api/library/items-by-ids?ids=' + encodeURIComponent(id));
+    const item = data?.items?.[0];
+    if (!item || token !== viewerRenderToken || viewerItem?.id !== id) return;
+    viewerItem = item;
+    updateViewerMetadata(item);
+    if (detailsOpen) renderDetails(item);
+  } catch {
+    // 读不到新信息时保留当前内容。
+  }
+}
+
+function updateViewerMetadata(item) {
+  // 实况照片多一个"实况"按钮：在静止图上叠放同名 MOV。
+  const live = isLivePhoto(item);
+  viewerLive.hidden = !live;
+
+  if (live) {
+    const duration = item.liveVideoDuration
+      ? ` · ${formatDuration(item.liveVideoDuration)}`
+      : '';
+    viewerLive.title = `播放实况视频：${item.liveVideoName || ''}${duration}（L）`;
+  }
+
+  const dateText = formatViewerDate(item.takenAt);
+  viewerDate.textContent = live
+    ? `${dateText} · 实况照片${item.liveVideoDuration ? ` · ${formatDuration(item.liveVideoDuration)}` : ''}`
+    : item.type === 'video' && item.duration
+      ? `${dateText} · ${formatDuration(item.duration)}`
+      : dateText;
+
+  if (item.type === 'video') {
+    viewerHintDesktop.textContent = '← → 切换 · Esc 关闭';
+    viewerHintTouch.textContent = '左右滑动切换';
+  } else {
+    viewerHintDesktop.textContent = live
+      ? '滚轮缩放 · L 播放实况 · ← → 切换 · Esc 关闭'
+      : '滚轮缩放 · 双击放大 · ← → 切换 · Esc 关闭';
+    viewerHintTouch.textContent = live
+      ? '双击放大 · 点"实况"播放 · 左右滑动切换'
+      : '双击放大 · 左右滑动切换';
+  }
+}
+
 function renderViewerItem() {
   const item = getCurrentItem();
 
@@ -2313,35 +2385,11 @@ function renderViewerItem() {
       ? '用 PotPlayer 打开原视频'
       : '用系统照片打开原图';
 
-  // 实况照片多一个"实况"按钮：在静止图上叠放同名 MOV。
-  const live = isLivePhoto(item);
-  viewerLive.hidden = !live;
-
-  if (live) {
-    const duration = item.liveVideoDuration
-      ? ` · ${formatDuration(item.liveVideoDuration)}`
-      : '';
-    viewerLive.title = `播放实况视频：${item.liveVideoName || ''}${duration}（L）`;
-  }
-
-  const dateText = formatViewerDate(item.takenAt);
-  viewerDate.textContent = live
-    ? `${dateText} · 实况照片${item.liveVideoDuration ? ` · ${formatDuration(item.liveVideoDuration)}` : ''}`
-    : item.type === 'video' && item.duration
-      ? `${dateText} · ${formatDuration(item.duration)}`
-      : dateText;
+  updateViewerMetadata(item);
 
   if (item.type === 'video') {
-    viewerHintDesktop.textContent = '← → 切换 · Esc 关闭';
-    viewerHintTouch.textContent = '左右滑动切换';
     renderVideoInViewer(item, renderToken);
   } else {
-    viewerHintDesktop.textContent = live
-      ? '滚轮缩放 · L 播放实况 · ← → 切换 · Esc 关闭'
-      : '滚轮缩放 · 双击放大 · ← → 切换 · Esc 关闭';
-    viewerHintTouch.textContent = live
-      ? '双击放大 · 点"实况"播放 · 左右滑动切换'
-      : '双击放大 · 左右滑动切换';
     renderImageInViewer(item, renderToken);
   }
 
@@ -2582,6 +2630,7 @@ function openViewer(itemId) {
   const shouldFocusClose =
     lastFocusedElement?.matches?.(':focus-visible') || false;
 
+  flipDirection = 0;
   viewerItem = item;
   viewerPrevItem = null;
   viewerNextItem = null;
@@ -2618,6 +2667,8 @@ function closeViewer() {
   document.body.classList.remove('viewer-open');
   viewerMedia.replaceChildren();
   viewerSpinner.hidden = true;
+  window.clearTimeout(previewTimer);
+  preloadedNeighborImages.length = 0;
   currentIndex = -1;
   viewerItem = null;
   viewerPrevItem = null;
@@ -2643,6 +2694,8 @@ function navigateViewer(direction) {
     return;
   }
 
+  window.clearTimeout(previewTimer);
+  flipDirection = direction;
   viewerItem = target;
   viewerPrevItem = null;
   viewerNextItem = null;
@@ -3016,7 +3069,7 @@ async function chooseFolder() {
       closeViewer();
     }
 
-    const loaded = await loadLibrary({ force: true });
+    const loaded = await loadLibrary({ resetFolder: true });
 
     if (loaded) {
       showToast('照片文件夹已更新');
@@ -3051,7 +3104,7 @@ async function resolvePendingPhoto(id) {
   }
 }
 
-async function loadLibrary({ force = false } = {}) {
+async function loadLibrary({ force = false, resetFolder = false } = {}) {
   if (isLoading) {
     return false;
   }
@@ -3072,7 +3125,11 @@ async function loadLibrary({ force = false } = {}) {
   }
 
   try {
-    await stream.start({ force });
+    if (resetFolder) {
+      folderNavToken = null;
+      window.scrollTo({ top: 0 });
+    }
+    await stream.start({ force, filter: resetFolder ? 'all' : activeFolder });
 
     if (pendingPhotoId) {
       const id = pendingPhotoId;

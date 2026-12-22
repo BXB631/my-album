@@ -196,7 +196,9 @@ function listFiles(root) {
       }
     }
     if (!base) throw new Error('桌面服务启动失败');
-    async function openPage() {
+    async function openPage(pathname = '/') {
+      const page = await (await fetch(base + pathname)).text();
+      check(page.includes('src="/desktop-session.js"'), pathname + ' 加载了桌面连接脚本');
       const response = await fetch(base + '/api/desktop-session');
       if (response.status !== 200 || !response.headers.get('content-type')?.includes('text/event-stream')) {
         throw new Error('没有收到页面连接');
@@ -204,10 +206,10 @@ function listFiles(root) {
       return response.body;
     }
     const first = await openPage();
-    const second = await openPage();
+    const second = await openPage('/map.html');
     await first.cancel();
     await delay(8500);
-    check(launcher.exitCode === null, '关闭一个窗口不影响另一个窗口');
+    check(launcher.exitCode === null, '只保留地图窗口时服务仍然运行');
     await second.cancel();
     await delay(1000);
     const refreshed = await openPage();

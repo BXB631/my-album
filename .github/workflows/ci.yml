@@ -37,6 +37,9 @@ jobs:
       - name: Check syntax
         run: pnpm check
 
+      - name: Loading regression tests
+        run: pnpm test:loading
+
       - name: Geometry unit test
         run: pnpm test:geometry
 

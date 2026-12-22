@@ -65,7 +65,7 @@ pnpm run pack
 怎么确认签上了（用户侧也能这么做）：
 
 ```powershell
-Get-AuthenticodeSignature .\我的相册-2.0.1-安装包.exe | Format-List Status,SignerCertificate
+Get-AuthenticodeSignature .\我的相册-2.1.0-安装包.exe | Format-List Status,SignerCertificate
 ```
 
 `Status` 是 `Valid` 说明证书受信任；自签证书会显示 `UnknownError` +
@@ -139,7 +139,7 @@ Get-AuthenticodeSignature .\我的相册-2.0.1-安装包.exe | Format-List Statu
 cd 2.0
 git init
 git add .
-git commit -m "我的相册 2.0.1"
+git commit -m "我的相册 2.1.0"
 git branch -M main
 git remote add origin https://github.com/YOUR_NAME/my-album.git
 git push -u origin main
@@ -167,16 +167,16 @@ git push -u origin main
 用 GitHub CLI（推荐）：
 
 ```bash
-git tag v2.0.1
-git push origin v2.0.1
+git tag v2.1.0
+git push origin v2.1.0
 
-gh release create v2.0.1 \
-  --title "我的相册 2.0.1" \
-  --notes-file release/v2.0.1/RELEASE-NOTES.md \
-  release/v2.0.1/我的相册-2.0.1-安装包.exe \
-  release/v2.0.1/我的相册-2.0.1-免安装版.zip \
-  release/v2.0.1/我的相册-2.0.1-源码.zip \
-  release/v2.0.1/SHA256SUMS.txt
+gh release create v2.1.0 \
+  --title "我的相册 2.1.0" \
+  --notes-file release/v2.1.0/RELEASE-NOTES.md \
+  release/v2.1.0/我的相册-2.1.0-安装包.exe \
+  release/v2.1.0/我的相册-2.1.0-免安装版.zip \
+  release/v2.1.0/我的相册-2.1.0-源码.zip \
+  release/v2.1.0/SHA256SUMS.txt
 ```
 
 没有 gh 就手动：仓库页面 → Releases → Draft a new release → 选 tag → 贴 Release 说明 →
@@ -189,7 +189,7 @@ gh release create v2.0.1 \
 
 - 仓库里没有 `node_modules/`、`data/`、`cache/`、`test-runtime/`、`build/`、`.signing/`
   （尤其 `.signing\dev-cert.pfx` **带私钥**，绝不能提交）
-- 仓库里没有自己的照片或 `library-index.json`（`data/settings.json` 会暴露照片目录路径）
+- 仓库里没有自己的照片、`libraries.sqlite` 或 `library-index.json`（`data/settings.json` 会暴露照片目录路径）
 - `package.json` 的版本和 tag 一致（`pnpm release` 就是按这个版本号命名的）
 - 本地 `pnpm check`、`pnpm test`、`pnpm pack:test` 都通过
 - 附件里的安装包能装上、能启动（`pnpm pack:test` 会验一遍）

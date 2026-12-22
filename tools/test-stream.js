@@ -447,7 +447,7 @@ async function main() {
   } else if (MODE === 'cancel') {
     await fsp.rm(DATA, { recursive: true, force: true });
     await fsp.rm(CACHE, { recursive: true, force: true });
-  } else if (!fs.existsSync(path.join(DATA, 'library-index.json'))) {
+  } else if (!fs.existsSync(require('../lib/library-index').indexPath(PHOTOS))) {
     console.error(
       '索引模式需要先跑一次冷扫描（node tools/test-stream.js），当前 test-runtime 里没有索引。'
     );
@@ -471,11 +471,11 @@ async function main() {
     await new Promise((resolve) => server.close(resolve));
   }
 
-  const indexPath = path.join(DATA, 'library-index.json');
+  const indexPath = require('../lib/library-index').indexPath(PHOTOS);
 
   if (MODE === 'scan') {
     console.log('\n[8] 索引落盘');
-    check(fs.existsSync(indexPath), 'library-index.json 已写入');
+    check(fs.existsSync(indexPath), '图库索引已写入');
   }
 
   console.log('');

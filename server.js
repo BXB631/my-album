@@ -161,7 +161,7 @@ app.get('/api/library/summary', async (req, res, next) => {
   try {
     res.set('Cache-Control', 'no-store');
 
-    // refresh=1：用户点"刷新"，强制重扫；目录签名没变时服务端会直接复用。
+    // refresh=1：用户点"刷新"，逐文件核对并复用未改变的项目。
     if (req.query.refresh === '1') {
       await startLibraryStream({ force: true });
     }

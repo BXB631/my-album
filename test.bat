@@ -28,7 +28,9 @@ echo [1/8] syntax check
 "%NODE_EXE%" tools\check-syntax.js
 if errorlevel 1 goto failed
 echo.
-echo [2/8] geometry unit tests
+echo [2/8] loading and geometry unit tests
+"%NODE_EXE%" tools\test-loading.js
+if errorlevel 1 goto failed
 "%NODE_EXE%" tools\test-stream-geometry.js
 if errorlevel 1 goto failed
 echo.

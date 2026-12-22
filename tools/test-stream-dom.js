@@ -758,20 +758,26 @@ async function main() {
     );
 
     console.log('\n[3] 缩略图按优先级排队取');
-    const thumbAssigned = await waitFor(
-      () => [...document.querySelectorAll('.stream-block img')].every((image) => image.getAttribute('src')),
-      6000
-    );
-    const withSrc = [...document.querySelectorAll('.stream-block img')].filter(
-      (image) => image.getAttribute('src')
-    ).length;
-    check(thumbAssigned, '可视区内的缩略图都被排上队并取到了', `${withSrc} 张有 src`);
-    check(
-      [...document.querySelectorAll('.stream-block img')].every((image) =>
-        String(image.getAttribute('src')).startsWith('/api/thumb/')
-      ),
-      '缩略图地址走的是 /api/thumb/:id'
-    );
+    // 一天的 DOM 块可以远高于视口。按本测试模拟的 7 列、49px 日标题计算可见行。
+    function visibleRowsReady() {
+      let y = Number.parseFloat(document.querySelector('.stream-spacer').style.height) - scrollY;
+      let seen = 0;
+      for (const grid of document.querySelectorAll('.stream-block .stream-grid')) {
+        y += 49;
+        for (const [index, card] of [...grid.children].entries()) {
+          const top = y + Math.floor(index / 7) * (CELL + 8);
+          if (top >= window.innerHeight || top + CELL <= 0) continue;
+          if (!card.querySelector('img[src^="/api/thumb/"]')) return false;
+          seen++;
+        }
+        y += Math.ceil(grid.children.length / 7) * (CELL + 8) - 8 + 30;
+      }
+      return seen > 0;
+    }
+    check(await waitFor(visibleRowsReady), '首屏每个可见格子都有缩略图地址');
+    const assigned = [...document.querySelectorAll('.stream-block img[src]')];
+    check(assigned.length > 0 && assigned.every(image => image.getAttribute('src').startsWith('/api/thumb/')),
+      '已调度的缩略图地址走的是 /api/thumb/:id');
 
     console.log('\n[4] 侧栏目录与概览');
     const folderNavReady = await waitFor(
@@ -1734,6 +1740,7 @@ async function main() {
       }
 
       check(scrolled, '滚动后渲染的是另一天的内容', `之前 ${firstKeyBefore}`);
+      check(await waitFor(visibleRowsReady), '快速滚动停止后，新视口内每一格都补齐缩略图');
       check(after > before, '滚动触发了新的分块数据请求', `${before} → ${after}`);
 
       const offsets = calls
@@ -1922,7 +1929,7 @@ async function main() {
 
       check(
         (document.querySelector('#viewerMedia img')?.getAttribute('src') || '') ===
-          `/api/preview/${fakeHeic.id}`,
+          fakeHeic.previewUrl,
         '试不动就退回 /api/preview/:id（转一次），不会白屏',
         document.querySelector('#viewerMedia img')?.getAttribute('src')
       );

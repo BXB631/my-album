@@ -451,10 +451,11 @@ async function runDaysChecks(port) {
 async function runIndexChecks(port) {
   console.log('\n[7] 索引：写成 v4，重开秒回，v3 老索引能自动补配对');
 
-  const indexPath = path.join(DATA, 'library-index.json');
-  check(fs.existsSync(indexPath), 'library-index.json 已写入');
+  const store = require('../lib/library-index');
+  const indexPath = store.indexPath(PHOTOS);
+  check(fs.existsSync(indexPath), '图库索引已写入');
 
-  const raw = JSON.parse(await fsp.readFile(indexPath, 'utf8'));
+  const raw = await store.load(PHOTOS);
   const storedCompanions = raw.items.filter((item) => item.livePhotoCompanion);
   const storedLive = raw.items.filter((item) => item.livePhoto);
 
@@ -524,7 +525,7 @@ async function runIndexChecks(port) {
     return plain;
   });
   // v3 会把伴随视频也当普通项目写进去
-  await fsp.writeFile(indexPath, `${JSON.stringify(legacy)}\n`, 'utf8');
+  await store.save(legacy);
 
   media.clearLibraryCache();
   const upgraded = await getJson(port, '/api/library/summary');
@@ -550,7 +551,7 @@ async function runIndexChecks(port) {
     'v3 索引补配对后伴随视频不再进格子'
   );
 
-  const rewritten = JSON.parse(await fsp.readFile(indexPath, 'utf8'));
+  const rewritten = await store.load(PHOTOS);
   check(
     rewritten.version === 4,
     'v3 索引被就地升级成 v4（下次打开不用再补）',

@@ -468,6 +468,45 @@ async function main() {
         '切换目录没有把画廊打成错误状态'
       );
     }
+
+    console.log('\n[7] 旧年份的分块请求晚到，不得覆盖当前年份');
+    await ready(client.window);
+    const { window } = client;
+    const doc = window.document;
+    const click = key => doc.querySelector('[data-folder="' + key + '"]').click();
+    const first = () => doc.querySelector('.media-card')?.title || '';
+    const realFetch = window.fetch;
+    let release;
+    const gate = new Promise(resolve => { release = resolve; });
+    let delayed = false;
+    window.fetch = async (url, options) => {
+      const result = await realFetch(url, options);
+      if (url.startsWith('/api/library/items?') && url.includes('folder=year-2026')) {
+        delayed = true;
+        await gate;
+      }
+      return result;
+    };
+    click('year-2026');
+    check(await waitFor(() => delayed), '已拦住旧年份的请求');
+    click('year-2019');
+    check(await waitFor(() => first().startsWith('2019_')), '切回 2019 年');
+    release();
+    await delay(200);
+    check(first().startsWith('2019_'), '延迟结果没有混入新窗口', first());
+
+    console.log('\n[8] 按年筛选后换图库，同步重置筛选');
+    window.fetch = (url, options) => url === '/api/folder/select'
+      ? realFetch('/api/source', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ path: SCATTERED }),
+        })
+      : realFetch(url, options);
+    doc.querySelector('#chooseFolderButton').click();
+    check(await waitFor(() => first().startsWith('ps_')), '显示新图库的散图，不沿用旧年份', first());
+    click('all');
+    check(first().startsWith('ps_'), '全部照片仍可正常显示');
   } finally {
     client.stop();
     await new Promise((resolve) => server.close(resolve));

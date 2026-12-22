@@ -18,13 +18,13 @@ const load = createRequire(path.join(appDir, 'server.js'));
 
 (async () => {
   const sharp = load('sharp');
-  const heicConvert = load('heic-convert');
+  const { encodeHeicJpeg } = load('./lib/heic-jpeg');
   const { readHeifColor, attachIccToJpeg } = require(
     path.join(appDir, 'lib', 'heic-color')
   );
 
   console.log(`  sharp ${sharp.versions.sharp} / libvips ${sharp.versions.vips}`);
-  console.log(`  heic-convert：${typeof heicConvert === 'function' ? '可用' : '不可用'}`);
+  console.log(`  heic-decode + sharp：${typeof encodeHeicJpeg === 'function' ? '可用' : '不可用'}`);
   console.log(`  mp4box：${typeof load('mp4box').createFile === 'function' ? '可用' : '不可用'}`);
   console.log(`  exifr：${typeof load('exifr').parse === 'function' ? '可用' : '不可用'}`);
 
@@ -46,9 +46,7 @@ const load = createRequire(path.join(appDir, 'server.js'));
   if (heicSample && fs.existsSync(heicSample)) {
     const startedAt = Date.now();
     const source = fs.readFileSync(heicSample);
-    const converted = Buffer.from(
-      await heicConvert({ buffer: source, format: 'JPEG', quality: 0.9 })
-    );
+    const converted = await encodeHeicJpeg(source, 0.9);
     const color = readHeifColor(source);
     const tagged = attachIccToJpeg(converted, color.icc);
     const meta = await sharp(tagged).metadata();

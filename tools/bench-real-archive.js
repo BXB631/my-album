@@ -87,9 +87,7 @@ const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
   }
 
   const readyMs = Date.now() - startedAt;
-  const index = JSON.parse(
-    fs.readFileSync(path.join(RUNTIME, 'data', 'library-index.json'), 'utf8')
-  );
+  const index = await require('../lib/library-index').load(path.resolve(ARCHIVE));
   const liveImages = index.items.filter((item) => item.livePhoto);
   const companions = index.items.filter((item) => item.livePhotoCompanion);
   const images = index.items.filter(

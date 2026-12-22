@@ -265,7 +265,7 @@ async function main() {
   const realHeic = process.argv[2];
 
   if (realHeic) {
-    const heicConvert = require('heic-convert');
+    const { encodeHeicJpeg } = require('../lib/heic-jpeg');
     const { convertHeic, shutdownHeicPool } = require('../lib/heic-pool');
     const source = await fsp.readFile(realHeic);
     const color = readHeifColor(source);
@@ -276,9 +276,7 @@ async function main() {
     );
 
     // 修复前：WASM 转出来的裸 JPEG（没有色彩标签）
-    const raw = Buffer.from(
-      await heicConvert({ buffer: source, format: 'JPEG', quality: 0.92 })
-    );
+    const raw = await encodeHeicJpeg(source, 0.92);
 
     // 修复后：走真实 worker（heic-pool）—— 产物应该带着同一份 ICC
     const converted = await convertHeic(source, 0.92);

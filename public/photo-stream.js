@@ -8,7 +8,7 @@
 // 四层渐进：
 //   [数据] 分块（chunk）按需拉取，滚到哪取到哪
 //   [DOM]  只渲染可视区附近的块，上下用撑高的占位块保持滚动条长度
-//   [图片] 可视区内的缩略图按"离视口中心近"的优先级、4 并发 4 张一批地取
+//   [图片] 可视区内的缩略图按"离视口中心近"的优先级、最多并发 4 张，优先可视区和滚动方向
 //   [扫描] 扫描期列表继续增长，前端跟着铺格子（不用等扫完）
 
 (function () {
@@ -26,8 +26,6 @@
   const CHUNK_MIN = 64;
   const CHUNK_MAX = 256;
   const THUMB_CONCURRENCY = 4;
-  const THUMB_BATCH = 4;
-  const THUMB_PREFETCH_ROWS = 1;
   // 格子元素池的上限（大约一屏半）：超过就按放入顺序淘汰
   const NODE_POOL_LIMIT = 400;
   const SCAN_POLL_INTERVAL = 400;
@@ -254,6 +252,11 @@
 
     const thumbQueue = new Map();
     let thumbActive = 0;
+    let idleTimer = null;
+    let lastScrollY = window.scrollY;
+    let lastScrollAt = 0;
+    let direction = 1;
+    let settling = null;
 
     // 画廊在文档里的纵向位置。滚动时每帧都读 getBoundingClientRect 会强制重排
     // （因为同一帧里还要写占位块高度，读写交替 = 布局抖动），所以缓存起来：
@@ -309,7 +312,8 @@
     }
 
     async function loadChunk(chunkIndex) {
-      const key = `${state.revision}:${state.filter}:${chunkIndex}`;
+      const epoch = generation;
+      const key = [state.revision, state.filter, state.chunkSize, chunkIndex].join(':');
 
       if (state.chunks.get(key)) {
         return;
@@ -334,15 +338,18 @@
         });
 
         // 期间可能已经刷新 / 换文件夹，过期结果直接丢
-        if (destroyed || Number(data?.revision) !== revision) {
+        if (destroyed || epoch !== generation || revision !== state.revision ||
+            Number(data?.revision) !== revision || data.filter !== state.filter) {
           return;
         }
 
         mergeItems(offset, data?.items || []);
-        state.chunks.set(key, 'ready');
+        // 扫描时同一块可能尚未填满。等下一次进度变化再取，避免空格永久停留。
+        const partial = state.scanning && (limit < state.chunkSize || data.items.some(item => !item));
+        state.chunks.set(key, partial ? 'partial' : 'ready');
         scheduleRender();
       } catch {
-        state.chunks.set(key, 'failed');
+        if (epoch === generation && state.revision === revision) state.chunks.delete(key);
       }
     }
 
@@ -357,6 +364,9 @@
     }
 
     function resetData() {
+      state.loaded.clear();
+      state.available = 0;
+      state.source = null;
       state.items = [];
       state.days = [];
       state.folders = null;
@@ -386,15 +396,14 @@
     }
 
     // -----------------------------------------------------------------
-    // 缩略图调度：按"离视口中心近"排序，4 并发、每批 4 张；滚走的排队任务直接丢
-    // -----------------------------------------------------------------
-
+    // 已经在下载的图保留原任务，只重排未开始的任务。
     function cancelThumbWork() {
-      for (const task of thumbQueue.values()) {
-        task.cancelled = true;
+      clearTimeout(idleTimer);
+      idleTimer = null;
+      for (const [id, task] of thumbQueue) {
+        if (!task.running) thumbQueue.delete(id);
+        else if (destroyed || !task.image.isConnected) task.finish();
       }
-
-      thumbQueue.clear();
     }
 
     function enqueueThumb(index, card, priority) {
@@ -412,7 +421,7 @@
 
       if (state.thumbDone.has(item.id)) {
         // 已经加载过：直接给地址，浏览器缓存命中，不再排队
-        if (!image.getAttribute('src')) {
+        if (image.getAttribute('src') !== item.thumbUrl) {
           image.src = item.thumbUrl;
         }
         return;
@@ -421,7 +430,7 @@
       const existing = thumbQueue.get(item.id);
 
       if (existing) {
-        existing.priority = Math.min(existing.priority, priority);
+        existing.priority = priority;
         return;
       }
 
@@ -430,96 +439,72 @@
         image,
         url: item.thumbUrl,
         priority,
-        cancelled: false,
         running: false,
       });
     }
 
-    function pumpThumbs() {
-      if (destroyed) {
+    function pumpThumbs(idle = false) {
+      if (destroyed || settling) return;
+      const queue = [...thumbQueue.values()]
+        .filter(task => !task.running && task.image.isConnected)
+        .sort((a, b) => a.priority - b.priority);
+      // 先等视口内的请求完成。短暂停留后才准备邻近缩略图和视频封面。
+      if (!idle && queue[0]?.priority >= 1000) {
+        if (!thumbActive && !idleTimer) {
+          idleTimer = setTimeout(() => {
+            idleTimer = null;
+            pumpThumbs(true);
+          }, 120);
+        }
         return;
       }
-
-      while (thumbActive < THUMB_CONCURRENCY) {
-        const batch = [...thumbQueue.values()]
-          .filter((task) => !task.cancelled && !task.running)
-          .sort((a, b) => a.priority - b.priority)
-          .slice(0, THUMB_BATCH);
-
-        if (!batch.length) {
-          return;
-        }
-
-        thumbActive += 1;
-
-        for (const task of batch) {
-          task.running = true;
-        }
-
-        Promise.all(
-          batch.map(
-            (task) =>
-              new Promise((resolve) => {
-                const { image } = task;
-
-                if (!image.isConnected) {
-                  resolve();
-                  return;
-                }
-
-                const finish = () => {
-                  state.thumbDone.add(task.id);
-                  resolve();
-                };
-
-                image.addEventListener('load', finish, { once: true });
-                image.addEventListener('error', finish, { once: true });
-                image.src = task.url;
-              })
-          )
-        ).finally(() => {
-          thumbActive -= 1;
-
-          for (const task of batch) {
-            if (thumbQueue.get(task.id) === task) {
-              thumbQueue.delete(task.id);
-            }
-          }
-
-          pumpThumbs();
-        });
+      const slots = (idle ? 2 : THUMB_CONCURRENCY) - thumbActive;
+      if (slots <= 0) return;
+      for (const task of queue.slice(0, slots)) {
+        if (!idle && task.priority >= 1000) break;
+        const { image } = task;
+        task.running = true;
+        thumbActive++;
+        task.finish = event => {
+          image.removeEventListener('load', task.finish);
+          image.removeEventListener('error', task.finish);
+          if (event?.type === 'load') state.thumbDone.add(task.id);
+          if (!event) image.removeAttribute('src');
+          thumbQueue.delete(task.id);
+          thumbActive--;
+          if (event) pumpThumbs();
+        };
+        image.addEventListener('load', task.finish);
+        image.addEventListener('error', task.finish);
+        image.fetchPriority = task.priority < 1000 ? 'high' : 'low';
+        image.src = task.url;
       }
     }
 
-    function scheduleThumbs(itemStart, itemEnd) {
+    function scheduleThumbs() {
       cancelThumbWork();
-
-      const center = (itemStart + itemEnd) / 2;
-      const perRow = Math.max(1, state.metrics.columns);
-      const prefetch = THUMB_PREFETCH_ROWS * perRow;
-      const from = itemStart - prefetch;
-      const to = itemEnd + prefetch;
-
-      for (const card of middle.querySelectorAll('[data-stream-index]')) {
-        const index = Number(card.dataset.streamIndex);
-
-        if (index < from || index > to) {
-          continue;
+      if (settling) return;
+      const top = window.scrollY - getGalleryDocumentTop();
+      const bottom = top + window.innerHeight;
+      const { rowHeight, columns } = state.metrics;
+      for (let i = state.window.start; i < state.window.end; i++) {
+        const block = state.blocks[i];
+        const grid = renderedBlocks.get(block.itemStart)?.el.querySelector('.stream-grid');
+        if (!grid) continue;
+        const base = state.tops[i] + (block.kind === 'day' ? state.headerHeight : 0);
+        for (let j = 0; j < grid.children.length; j++) {
+          const card = grid.children[j];
+          if (!card.dataset.streamIndex) continue;
+          const y = base + Math.floor(j / columns) * rowHeight;
+          const side = y >= bottom ? 1 : y + rowHeight <= top ? -1 : 0;
+          if (side && (y > bottom + 5 * rowHeight || y + rowHeight < top - 5 * rowHeight)) continue;
+          const rank = !side ? 0 : side === direction ? 1000 : 2000;
+          enqueueThumb(block.itemStart + j, card, rank + Math.abs(y - (top + bottom) / 2) / rowHeight);
         }
-
-        enqueueThumb(index, card, Math.abs(index - center) / perRow);
       }
-
       pumpThumbs();
     }
 
-    // -----------------------------------------------------------------
-    // 布局与渲染
-    // -----------------------------------------------------------------
-
-    // 只有宽度真的变了才重算布局。
-    // 页面滚动条出现/消失会让可用宽度变化几像素，如果每次都重建布局并回滚位置，
-    // 滚动时就会出现"一进一出"的来回跳动。
     function measure() {
       const width = gallery.clientWidth || window.innerWidth;
 
@@ -961,7 +946,7 @@
       }px`;
 
       syncRenderedBlocks(windowRange);
-      scheduleThumbs(itemStart, itemEnd);
+      scheduleThumbs();
 
       // 实测校准：首帧的预估高度和真实高度会差一点，
       // 用真实值重建一次布局，滚动条长度就和内容一致了。
@@ -1035,6 +1020,7 @@
     // 扫描完成时顺序会从"发现顺序"变成"拍摄时间顺序"，
     // 用邻居接口把视口顶部那张照片找回来，尽量不跳位置。
     async function reanchor(anchorId) {
+      const epoch = generation;
       if (!anchorId) {
         return;
       }
@@ -1044,7 +1030,7 @@
           `/api/library/neighbors/${encodeURIComponent(anchorId)}`
         );
 
-        if (!data || typeof data.index !== 'number') {
+        if (epoch !== generation || !data || typeof data.index !== 'number') {
           return;
         }
 
@@ -1080,12 +1066,13 @@
 
     // 精确的按天分组只在"扫描完成"之后取一次（扫描期不做日期分组）。
     // 扫描期 state.days 一直是空的，于是块布局走"固定占位块"那条最短路径。
-    async function syncDays(data) {
+    async function syncDays(data, epoch) {
       if (!data.grouped || state.days.length) {
         return false;
       }
 
       const daysData = await query('/api/library/days');
+      if (epoch !== generation || daysData?.revision !== state.revision) return false;
       state.days = daysData?.days || [];
       return true;
     }
@@ -1104,8 +1091,15 @@
       const nextRevision = Number(data.revision) || 0;
       const revisionChanged = nextRevision !== previousRevision;
       const wasGrouped = state.grouped;
-      const anchor = !wasGrouped && data.grouped ? anchorIdAtTop() : null;
+      const anchor = !wasGrouped && data.grouped && window.scrollY > 0 ? anchorIdAtTop() : null;
 
+      const more = state.available !== data.available || state.total !== data.total;
+      state.available = data.available;
+      if (more) {
+        for (const [key, status] of state.chunks) {
+          if (status === 'partial') state.chunks.delete(key);
+        }
+      }
       state.phase = data.phase;
       state.scanning = Boolean(data.scanning);
       state.grouped = Boolean(data.grouped);
@@ -1131,9 +1125,11 @@
         state.uncategorizedCount = Number(data.uncategorizedCount) || 0;
       }
 
-      state.libraryTotal = Number(data.libraryTotal) || state.libraryTotal;
+      state.libraryTotal = Number(data.libraryTotal) || 0;
 
       if (revisionChanged) {
+        state.loaded.clear();
+        state.thumbDone.clear();
         // 顺序/内容变了（扫描完成会重排成按拍摄时间）：格子索引不再对得上，
         // 按天分组也要重新取（扫描期本来就是空的，这里主要是扫描完成那一次）。
         state.items = [];
@@ -1147,7 +1143,7 @@
         state.items.length = state.total;
       }
 
-      await syncDays(data);
+      await syncDays(data, localGeneration);
 
       if (destroyed || localGeneration !== generation) {
         return null;
@@ -1163,6 +1159,7 @@
         state.revision,
         state.total,
         state.filled,
+        state.available,
         state.days.length,
         state.foldersToken || '',
         state.phase,
@@ -1188,6 +1185,8 @@
         renderNow();
       }
 
+      if (more && state.scanning) scheduleRender();
+
       if (uiKey !== state.uiKey) {
         state.uiKey = uiKey;
         publish();
@@ -1208,6 +1207,7 @@
     }
 
     function poll() {
+      const epoch = generation;
       stopPolling();
 
       if (destroyed) {
@@ -1222,9 +1222,9 @@
             poll();
           }
         } catch {
-          poll();
+          if (epoch === generation) poll();
         }
-      }, SCAN_POLL_INTERVAL);
+      }, state.available ? SCAN_POLL_INTERVAL : 60);
     }
 
     // -----------------------------------------------------------------
@@ -1232,6 +1232,18 @@
     // -----------------------------------------------------------------
 
     function onScroll() {
+      const now = Date.now();
+      const dy = window.scrollY - lastScrollY;
+      if (dy) direction = Math.sign(dy);
+      if (Math.abs(dy) > Math.max(60, (now - lastScrollAt) * 2) || settling) {
+        window.clearTimeout(settling);
+        settling = window.setTimeout(() => {
+          settling = null;
+          scheduleRender();
+        }, 90);
+      }
+      lastScrollAt = now;
+      lastScrollY = window.scrollY;
       scheduleRender();
     }
 
@@ -1278,8 +1290,9 @@
     gallery.replaceChildren(topSpacer, middle, bottomSpacer);
     gallery.dataset.state = 'loading';
 
-    async function start({ force = false } = {}) {
-      generation += 1;
+    async function start({ force = false, filter = state.filter } = {}) {
+      const epoch = ++generation;
+      state.filter = filter;
       stopPolling();
       resetData();
       state.revision = -1;
@@ -1291,8 +1304,9 @@
       onBeforeFirstLoad();
 
       if (force) {
-        // 让服务端重新扫描（目录签名没变时它自己会直接复用索引）
-        await query('/api/library/summary', { refresh: 1 }).catch(() => null);
+        // 逐文件核对大小和时间戳，保持未改变的文件可复用
+        await query('/api/library/summary', { refresh: 1 });
+        if (epoch !== generation) return;
       }
 
       const data = await loadSummary();
@@ -1339,6 +1353,7 @@
       },
       destroy() {
         destroyed = true;
+        window.clearTimeout(settling);
         stopPolling();
         cancelThumbWork();
         window.removeEventListener('scroll', onScroll);
