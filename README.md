@@ -6,19 +6,19 @@
 
 <p align="center">
   一个暗黑界面的本地相册。照片只在本机读取，不上传、不联网同步。<br>
-  Node.js 服务 + 浏览器，不需要 Electron，也没有安装包。
+  Node.js 服务 + 浏览器，无需 Electron。Windows 提供安装版和免安装版。
 </p>
 
 <p align="center">
   <a href="#源码运行">源码运行</a>
   ·
   <a href="docs/LOADING-2.0.md">流式加载设计</a>
-  
+</p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Windows-10%20%2F%2011-0078D4?logo=windows" alt="Windows 10/11">
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT License">
-  <img src="https://img.shields.io/badge/version-2.0.0-blue" alt="Version 2.0.0">
+  <img src="https://img.shields.io/badge/version-2.0.1-blue" alt="Version 2.0.0">
 </p>
 
 ## 功能
@@ -279,12 +279,11 @@ D:\Photos\
 ## 安装版（打包好的 exe）
 
 ```powershell
-pnpm pack                 # 出安装包 + 免安装版（编译、自检、签名一条龙）
+pnpm run pack             # 出安装包 + 免安装版（编译、自检、签名一条龙）
 pnpm release              # 整理成 release\v<版本>\（传 GitHub Release 用）
 pnpm pack:test            # 安装包端到端测试：静默装 → 自检 → 卸载
 pnpm pack:verify          # 额外验证：用载荷真解一张 HEIC + 生成一张视频封面
 pnpm sign <文件...>        # 单独给 exe 签名（打包时已经自动做了）
-pnpm pack:installer       # 可选：装了 Inno Setup 6 时，另外出一版 Inno 安装包
 ```
 
 产出：
@@ -295,15 +294,15 @@ pnpm pack:installer       # 可选：装了 Inno Setup 6 时，另外出一版 I
 
 **代码签名**：所有 exe（启动器、文件夹选择工具、卸载器、安装包）打包时都会签名。
 默认用自动生成的自签证书（`.signing\dev-cert.pfx`，**不会**提交到仓库）；
-要消掉别人机器上的 SmartScreen 警告需要一个 CA 签发的证书：
+Windows 仍可能提示未知发布者。正式证书也不保证新文件不会收到 [SmartScreen 提醒](https://learn.microsoft.com/windows/apps/package-and-deploy/smartscreen-reputation)。
 
 ```powershell
 $env:MY_ALBUM_SIGN_PFX = "D:\certs\my-album.pfx"
 $env:MY_ALBUM_SIGN_PASSWORD = "……"
-pnpm pack
+pnpm run pack
 ```
 
-核验签名：`Get-AuthenticodeSignature .\我的相册-2.0.0-安装包.exe | Format-List Status,SignerCertificate`
+核验签名：`Get-AuthenticodeSignature .\我的相册-2.0.1-安装包.exe | Format-List Status,SignerCertificate`
 （自签证书会显示 `UnknownError` + "not trusted by the trust provider" —— 签名在，但链不受信任，正常。）
 
 安装包怎么用：
@@ -312,7 +311,7 @@ pnpm pack
   → 装完可选立刻启动；会创建桌面快捷方式和开始菜单项
 - **静默安装**（脚本/批量）：`安装包.exe /silent /dir=D:\我的相册 /noshortcuts /nolaunch`
 - **卸载**：安装目录里的 `MyAlbumUninstall.exe`，或"设置 → 应用 → 我的相册"；
-  卸载会先关掉正在跑的相册，然后**把 `cache` 和 `data` 一起删掉**（原始照片不动）
+  卸载会先关掉正在跑的相册，然后删除程序文件、缓存和设置。请把照片保存在安装目录外。
 
 安装版的形态：
 
@@ -320,14 +319,10 @@ pnpm pack
   —— 装到 D 盘，缓存就跟着去 D 盘；卸载时这两处会一起删掉
 - 双击快捷方式启动：**没有控制台窗口**，用**你默认的那个浏览器**（Chrome/Edge）的
   `--app=` 开一个没有地址栏的窗口，像桌面应用
-- **以管理员身份运行，但不弹 UAC**：安装时会请求**一次**管理员权限，只为登记一个
-  "最高权限、无触发器"的计划任务；以后每次启动都由它拉起（管理员身份、静默）。
-  免安装版没登记任务时会以普通身份运行；`MyAlbum.exe --uac` 才走会弹窗的老办法，
-  `--no-elevate` 强制不提权
+- 默认以当前用户身份启动，无需管理员计划任务。请使用可写的专用安装目录。
 - **窗口一定会出现**：无边框窗口 8 秒内没加载出页面 → 自动退回普通浏览器窗口 → 再不行就
   自己弹一个小窗，把地址摆出来（可复制 / 一键用默认浏览器打开 / 打开缓存目录 / 退出）
-- **托盘图标**里有"打开相册（无边框窗口） / 用普通浏览器窗口打开 / **手动指定照片文件夹…** /
-  打开缓存目录 / 退出"。关掉浏览器窗口**不会**自动退出（退出请点托盘；再点一次快捷方式会把窗口重新打开）
+- 关闭最后一个相册窗口后约 8 秒自动退出。刷新、最小化或保留其他相册窗口时服务继续运行。
 - 出问题先看 `<安装目录>\cache\launcher.log`（启动器日志）和 `cache\server.log`（服务端日志）；
   想跳过无边框窗口可以直接跑 `MyAlbum.exe --plain`
 - 目标机器**不用装 Node**（包里自带 `runtime\node.exe`）
@@ -387,8 +382,8 @@ pnpm -C test-runtime add jsdom --node-linker=hoisted
 
 ## 分发
 
-没有安装包。把整个项目目录（含 `node_modules`）拷给对方，装好 Node.js 后双击 `start-web.bat` 即可；
-或者只给源码，让对方自己跑一次 `pnpm install --node-linker=hoisted`。
+Windows 用户可用安装包，或解压免安装版后双击 `MyAlbum.exe`。两种方式均已包含 Node.js。
+分发源码请使用发布脚本生成的源码包，避免把本机照片、索引或签名证书一并发出。
 
 发布流程见 [docs/PUBLISHING.md](docs/PUBLISHING.md)。
 

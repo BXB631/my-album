@@ -7,7 +7,7 @@
 //   4. 等 /api/cache 能响应，再用**你默认的那个浏览器**（Chrome/Edge）以 --app= 打开
 //      无边框窗口；然后问服务端 /api/health 确认"页面真的被加载了"，
 //      没加载出来就自动回退成普通浏览器窗口（保证用户一定看得到界面）
-//   5. 托盘图标：打开相册 / 用普通浏览器窗口打开 / 打开缓存目录 / 退出
+//   5. 等最后一个相册页面断开，由服务结束进程。
 //
 // 编译（打包脚本 tools/pack.js 会做，也可以手动）：
 //   csc /target:winexe /out:MyAlbum.exe /r:System.Windows.Forms.dll /r:System.Drawing.dll
@@ -42,7 +42,6 @@ namespace MyAlbum
         private static string launcherLogFile;
         private static string nodeExe;
         private static Process serverProcess;
-        private static NotifyIcon tray;
         private static int port;
         private static bool checkOnly;
         private static bool plainWindow;
@@ -61,190 +60,7 @@ namespace MyAlbum
             }
         }
 
-        // 用户要"以管理员身份运行"，但**不要每次都弹 UAC**。
-//
-// 做法：安装时登记一个"以最高权限运行、没有触发器"的计划任务（见安装器 MyAlbumSetup.cs）。
-// 启动器发现自己不是管理员时，就用 `schtasks /Run` 触发那个任务 —— 它会以管理员身份
-// 拉起同一个 exe，而**不会再弹 UAC**（任务已经带着最高权限了）。
-//   · 任务不存在（免安装版、没提权装过）→ 记日志，就以普通身份继续运行
-//   · 触发出来的那个实例带着 --via-task 参数：万一那时还不是管理员，直接继续，
-//     否则会无限互相触发
-//   · --no-elevate 可以强制不提权；--check / --no-browser 也不提权
-private const string TaskName = "我的相册";
-private const string ViaTaskArgument = "--via-task";
-
-private static bool TryRunScheduledTask()
-{
-    try
-    {
-        var info = new ProcessStartInfo("schtasks.exe", "/Run /TN \"" + TaskName + "\"");
-        info.CreateNoWindow = true;
-        info.UseShellExecute = false;
-
-        using (Process task = Process.Start(info))
-        {
-            task.WaitForExit(15000);
-            bool ok = task.ExitCode == 0;
-
-            Log(ok
-                ? "  已用计划任务以管理员身份启动（不弹 UAC）"
-                : "  计划任务启动失败（退出码 " + task.ExitCode + "）");
-
-            return ok;
-        }
-    }
-    catch (Exception error)
-    {
-        Log("  触发计划任务失败：" + error.Message);
-        return false;
-    }
-}
-
-        private static bool IsElevated()
-        {
-            try
-            {
-                var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-                var principal = new System.Security.Principal.WindowsPrincipal(identity);
-
-                return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-            }
-            catch
-            {
-                return false;
-            }
-        }
-
-// 托盘里的"手动指定照片文件夹…"：直接在启动器进程里弹原生对话框，
-        // 再把选中的路径 PUT 给服务端。界面里那个按钮走的是
-        // "PowerShell + WinForms" 那条路，万一它出问题，这里是保底手段。
-        private static void PickFolderFromTray()
-        {
-            try
-            {
-                var owner = new Form();
-                owner.Text = AppTitle;
-                owner.TopMost = true;
-                owner.ShowInTaskbar = false;
-                owner.FormBorderStyle = FormBorderStyle.None;
-                owner.StartPosition = FormStartPosition.CenterScreen;
-                owner.Size = new Size(1, 1);
-                owner.Opacity = 0;
-                owner.Show();
-
-                string selected;
-
-                using (var dialog = new FolderBrowserDialog())
-                {
-                    dialog.Description = "选择存放照片的文件夹";
-                    dialog.ShowNewFolderButton = false;
-
-                    DialogResult result = dialog.ShowDialog(owner);
-                    selected = result == DialogResult.OK ? dialog.SelectedPath : "";
-                }
-
-                owner.Close();
-                owner.Dispose();
-
-                if (string.IsNullOrEmpty(selected))
-                {
-                    return;
-                }
-
-                if (SetPhotoRoot(selected))
-                {
-                    Balloon("照片文件夹已设置为：" + selected + "\r\n如果页面没变，按 F5 刷新一下。");
-                }
-                else
-                {
-                    Balloon("没能设置照片文件夹，请看 cache\\server.log");
-                }
-            }
-            catch (Exception error)
-            {
-                Log("手动指定照片文件夹失败：" + error.Message);
-                Balloon("打开文件夹选择窗口失败：" + error.Message);
-            }
-        }
-
-        private static bool SetPhotoRoot(string folder)
-        {
-            try
-            {
-                byte[] data = System.Text.Encoding.UTF8.GetBytes(
-                    "{\"path\":\"" + folder.Replace("\\", "\\\\").Replace("\"", "\\\"") + "\"}");
-                var request = (HttpWebRequest)WebRequest.Create(BrowserUrl(port) + "api/source");
-                request.Method = "PUT";
-                request.ContentType = "application/json";
-                request.ContentLength = data.Length;
-                request.Timeout = 20000;
-
-                using (var stream = request.GetRequestStream())
-                {
-                    stream.Write(data, 0, data.Length);
-                }
-
-                using (var response = (HttpWebResponse)request.GetResponse())
-                {
-                    int status = (int)response.StatusCode;
-                    Log("已设置照片文件夹：" + folder + "（HTTP " + status + "）");
-                    return status < 300;
-                }
-            }
-            catch (Exception error)
-            {
-                Log("设置照片文件夹失败：" + error.Message);
-                return false;
-            }
-        }
-
-        private static void Balloon(string message)
-        {
-            try
-            {
-                if (tray != null)
-                {
-                    tray.BalloonTipTitle = AppTitle;
-                    tray.BalloonTipText = message;
-                    tray.ShowBalloonTip(6000);
-                }
-            }
-            catch
-            {
-            }
-        }
-
-        // 兜底提权手段（要显式加 --uac 才用）：会弹 UAC。
-        // 默认走的是计划任务那条路，不弹窗。
-        private static bool TrySelfElevate(string[] args)
-        {
-            try
-            {
-                var info = new ProcessStartInfo(Application.ExecutablePath);
-                info.UseShellExecute = true;
-                info.Verb = "runas";
-                info.WorkingDirectory = installDir;
-
-                foreach (string argument in args)
-                {
-                    if (!string.Equals(argument, "--no-elevate", StringComparison.OrdinalIgnoreCase))
-                    {
-                        info.Arguments += (info.Arguments.Length == 0 ? "" : " ") + argument;
-                    }
-                }
-
-                Process.Start(info);
-                return true;
-            }
-            catch (Exception error)
-            {
-                // 1223 = 用户在 UAC 里点了"否"
-                Log("提权失败（" + error.Message + "）：继续以普通身份运行");
-                return false;
-            }
-        }
-
-[STAThread]
+        [STAThread]
         private static void Main(string[] args)
         {
             checkOnly = Array.IndexOf(args, "--check") >= 0;
@@ -261,34 +77,11 @@ private static bool TryRunScheduledTask()
             Log("==== 启动器启动 " + DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss") + " ====");
             Log("  程序：" + Application.ExecutablePath);
             Log("  参数：" + (args.Length == 0 ? "(无)" : string.Join(" ", args)));
-            Log("  管理员身份：" + IsElevated());
 
             if (checkOnly)
             {
                 Run(true, true);
                 return;
-            }
-
-            bool noElevate = Array.IndexOf(args, "--no-elevate") >= 0 || noBrowser;
-            bool cameFromTask = Array.IndexOf(args, ViaTaskArgument) >= 0;
-
-            if (!IsElevated() && !noElevate && !cameFromTask)
-            {
-                // 优先走计划任务：以管理员身份启动，而且**不弹 UAC**
-                Log("  当前不是管理员：试试用计划任务静默提权");
-                Log("  想强制以普通身份运行，用 --no-elevate");
-
-                if (TryRunScheduledTask())
-                {
-                    return;
-                }
-
-                if (Array.IndexOf(args, "--uac") >= 0 && TrySelfElevate(args))
-                {
-                    return;
-                }
-
-                Log("  计划任务不可用（没装过？），就以普通身份继续运行");
             }
 
             if (!File.Exists(nodeExe) || !File.Exists(Path.Combine(appDir, "server.js")))
@@ -313,12 +106,12 @@ private static bool TryRunScheduledTask()
                     if (alive)
                     {
                         OpenWindow(BrowserUrl(existingPort));
-                        WaitForPageLoad(LastPageAt(existingPort), 15000);
                         return;
                     }
 
-                    // 记录里的服务其实已经没了（比如上次崩了）：继续往下走，自己起一个
-                    Log("记录里的服务不在了，改为自己启动一个");
+                    // 首个实例可能仍在启动，不能绕过互斥体再拉一个服务。
+                    Log("首个实例还未就绪");
+                    return;
                 }
 
                 try
@@ -354,13 +147,21 @@ private static bool TryRunScheduledTask()
 
         private static void Run(bool checkOnlyMode, bool noBrowser)
         {
-            Directory.CreateDirectory(cacheDir);
-            Directory.CreateDirectory(Path.Combine(installDir, "data"));
+            try
+            {
+                Directory.CreateDirectory(cacheDir);
+                Directory.CreateDirectory(Path.Combine(installDir, "data"));
+            }
+            catch (Exception error)
+            {
+                Fail("无法创建数据目录，请选择可写的安装位置。" + error.Message);
+                return;
+            }
 
             port = FindFreePort();
-            WritePortFile(port);
+            if (!checkOnlyMode) WritePortFile(port);
 
-            if (!StartServer())
+            if (!StartServer(!checkOnlyMode))
             {
                 Fail("服务没能启动。日志：\r\n" + logFile);
                 return;
@@ -425,7 +226,7 @@ private static bool TryRunScheduledTask()
                 if (!loaded)
                 {
                     // 2) 退回普通的浏览器窗口（等价于手动在浏览器里打开这个地址）
-                    long fallbackBaseline = LastPageRequestAt();
+                    long fallbackBaseline = 0;
                     OpenPlainWindow(BrowserUrl(port));
 
                     loaded = WaitForPageLoad(fallbackBaseline, 8000);
@@ -437,12 +238,11 @@ private static bool TryRunScheduledTask()
                 if (!loaded)
                 {
                     // 3) 兜底：自己弹一个小窗，把地址摆给用户，保证"一定有东西出现"
-                    ShowNoticeWindow(BrowserUrl(port));
+                    if (!ShowNoticeWindow(BrowserUrl(port))) return;
                 }
             }
 
-            StartTray();
-            Application.Run(new TrayWindow());
+            serverProcess.WaitForExit();
         }
 
         private static string CheckFile
@@ -528,12 +328,13 @@ private static bool TryRunScheduledTask()
             return 3000;
         }
 
-        private static bool StartServer()
+        private static bool StartServer(bool desktop)
         {
             var info = new ProcessStartInfo(nodeExe, "server.js");
             info.WorkingDirectory = appDir;
             info.UseShellExecute = false;
             info.CreateNoWindow = true;
+            info.EnvironmentVariables["MY_ALBUM_DESKTOP"] = desktop ? "1" : "0";
             info.EnvironmentVariables["PORT"] = port.ToString();
             info.EnvironmentVariables["MY_ALBUM_INSTALL_DIR"] = installDir;
             info.EnvironmentVariables["MY_ALBUM_LOG_FILE"] = logFile;
@@ -581,7 +382,7 @@ private static bool TryRunScheduledTask()
             return false;
         }
 
-        // 问服务端"最近一次有人请求首页/启动接口是什么时候"：
+        // 问服务端最近一次页面连接时间：
         // 用它来判断浏览器到底有没有把页面真的加载出来（比猜进程靠谱得多）。
         private static long LastPageAt(int targetPort)
         {
@@ -622,7 +423,7 @@ private static bool TryRunScheduledTask()
             {
                 long now = LastPageRequestAt();
 
-                if (now > baseline)
+                if (now > 0 && now > baseline)
                 {
                     return true;
                 }
@@ -639,8 +440,6 @@ private static bool TryRunScheduledTask()
         // 为什么**不用** --user-data-dir 开独立 profile：那等于让浏览器以"全新用户"启动，
         // Edge 会跑首次运行/欢迎流程，窗口会长时间是**空白的** —— 实测用户就撞上了
         // （窗口灰的什么都没有，而那个 profile 的 Sessions 里其实记着我们的地址）。
-        // 用用户自己的 profile 最稳；代价是没法再靠"命令行里带没带那个 profile 路径"
-        // 判断窗口关没关，于是退出改成托盘里显式点（见 StartTray）。
         private static readonly string[] EdgeCandidates =
         {
             Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFilesX86),
@@ -782,7 +581,7 @@ private static bool TryRunScheduledTask()
 
         // 最后一道保险：浏览器怎么都不肯加载页面时，自己弹一个小窗，把地址和日志路径摆出来。
         // 目的是"无论浏览器抽什么风，用户都能看到东西、并且知道去哪看日志"。
-        private static void ShowNoticeWindow(string url)
+        private static bool ShowNoticeWindow(string url)
         {
             try
             {
@@ -833,7 +632,7 @@ private static bool TryRunScheduledTask()
                 var quitButton = new Button();
                 quitButton.Text = "退出相册";
                 quitButton.SetBounds(16, 190, 150, 30);
-                quitButton.Click += delegate { Application.Exit(); };
+                quitButton.Click += delegate { form.Close(); };
 
                 form.Controls.Add(message);
                 form.Controls.Add(urlBox);
@@ -842,14 +641,23 @@ private static bool TryRunScheduledTask()
                 form.Controls.Add(copyButton);
                 form.Controls.Add(cacheButton);
                 form.Controls.Add(quitButton);
-                form.Show();
-                form.BringToFront();
-
-                Log("  已弹出提示窗口（浏览器没能自动打开，把地址摆给用户）");
+                using (form)
+                using (var timer = new System.Windows.Forms.Timer())
+                {
+                    timer.Interval = 500;
+                    timer.Tick += delegate
+                    {
+                        if (serverProcess.HasExited) form.Close();
+                        else if (LastPageRequestAt() > 0) form.DialogResult = DialogResult.OK;
+                    };
+                    timer.Start();
+                    return form.ShowDialog() == DialogResult.OK;
+                }
             }
             catch (Exception error)
             {
                 Log("  提示窗口也弹不出来：" + error.Message);
+                return false;
             }
         }
 
@@ -909,33 +717,6 @@ private static bool TryRunScheduledTask()
             }
         }
 
-        private static void StartTray()
-        {
-            var menu = new ContextMenuStrip();
-            menu.Items.Add("打开相册（无边框窗口）", null, delegate { OpenWindow(BrowserUrl(port)); });
-            // 无边框窗口万一出问题（浏览器抽风/显卡驱动），这是"用普通标签页打开"的备用入口
-            menu.Items.Add("用普通浏览器窗口打开", null, delegate { OpenPlainWindow(BrowserUrl(port)); });
-            // 保底：界面里那个"选择照片文件夹"按钮万一出问题，这里能直接用原生对话框选
-            menu.Items.Add("手动指定照片文件夹…", null, delegate { PickFolderFromTray(); });
-            menu.Items.Add("打开缓存目录", null, delegate
-            {
-                try { Process.Start("explorer.exe", "\"" + cacheDir + "\""); }
-                catch { }
-            });
-            menu.Items.Add(new ToolStripSeparator());
-            menu.Items.Add("退出", null, delegate { Application.Exit(); });
-
-            tray = new NotifyIcon();
-            tray.Icon = LoadIcon();
-            tray.Text = AppTitle + "（服务在后台运行，右键可退出）";
-            tray.ContextMenuStrip = menu;
-            tray.Visible = true;
-            tray.DoubleClick += delegate { OpenWindow(BrowserUrl(port)); };
-            tray.BalloonTipTitle = AppTitle;
-            tray.BalloonTipText = "窗口关掉后服务仍在后台运行；右键托盘图标可以退出。";
-            tray.ShowBalloonTip(4000);
-        }
-
         private static Icon LoadIcon()
         {
             try
@@ -954,36 +735,8 @@ private static bool TryRunScheduledTask()
             return SystemIcons.Application;
         }
 
-        // 常驻：托盘图标就是"应用还活着"的入口。
-        // 关掉浏览器窗口**不会**自动退出（浏览器可能和已有的 Edge 混在一个进程里，
-        // 没法可靠判断"我们那个窗口"关没关），所以要退出就点托盘里的"退出"；
-        // 再点一次快捷方式会把已经开着的相册窗口重新打开（单实例那条路会复用服务）。
-        private sealed class TrayWindow : Form
-        {
-            public TrayWindow()
-            {
-                ShowInTaskbar = false;
-                WindowState = FormWindowState.Minimized;
-                Opacity = 0;
-                FormBorderStyle = FormBorderStyle.None;
-            }
-
-            protected override void OnLoad(EventArgs e)
-            {
-                base.OnLoad(e);
-                Hide();
-            }
-        }
-
         private static void Shutdown()
         {
-            if (tray != null)
-            {
-                tray.Visible = false;
-                tray.Dispose();
-                tray = null;
-            }
-
             try
             {
                 if (serverProcess != null && !serverProcess.HasExited)
@@ -998,7 +751,7 @@ private static bool TryRunScheduledTask()
 
             try
             {
-                if (File.Exists(PortFile))
+                if (!checkOnly && File.Exists(PortFile))
                 {
                     File.Delete(PortFile);
                 }

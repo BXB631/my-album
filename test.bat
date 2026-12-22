@@ -44,7 +44,7 @@ echo [5/8] cache clearing (thumbnails / opened media / all)
 "%NODE_EXE%" tools\test-cache.js
 if errorlevel 1 goto failed
 echo.
-echo [6/8] HEIC color (ICC from the container -> JPEG -> sharp converts to sRGB)
+echo [6/8] HEIC color (ICC from the container to JPEG, sharp converts to sRGB)
 "%NODE_EXE%" tools\test-heic-color.js
 if errorlevel 1 goto failed
 echo.

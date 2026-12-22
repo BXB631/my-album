@@ -24,8 +24,6 @@
 //   /noshortcuts       不创建桌面和开始菜单快捷方式
 //   /noregistry        不写"程序和功能"里的卸载项
 //   /nolaunch          安装完成后不启动
-//   /noelevate         卸载时不尝试提权
-//   /uninstall         走卸载流程（卸载器 exe 默认就是它）
 
 using System;
 using System.Collections.Generic;
@@ -49,7 +47,6 @@ namespace MyAlbumSetup
         private const string RegistryKeyPath =
             @"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\我的相册";
         private const string ShortcutName = "我的相册.lnk";
-        private const string TaskName = "我的相册";
 
 #if UNINSTALL
         private const string Mode = "uninstall";
@@ -62,9 +59,6 @@ namespace MyAlbumSetup
         private static bool noShortcuts;
         private static bool noRegistry;
         private static bool noLaunch;
-        private static bool noElevate;
-        private static bool noTask;
-        private static string taskNote = "";
 
         private static readonly List<Entry> entries = new List<Entry>();
 
@@ -90,27 +84,12 @@ namespace MyAlbumSetup
                 return;
             }
 
-            // 安装时请求一次管理员权限：只是为了登记"免 UAC 启动"的计划任务。
-            // 用户拒绝也不影响安装，只是启动时会以普通身份运行（界面上会说明）。
-            if (!IsElevated() && !noElevate && !noTask)
-            {
-                if (TrySelfElevate(args))
-                {
-                    return;
-                }
-            }
-
             if (silent)
             {
                 try
                 {
                     DoInstall(null, null);
                     Console.WriteLine("装好了：" + installDir);
-
-                    if (taskNote.Length > 0)
-                    {
-                        Console.WriteLine(taskNote);
-                    }
 
                     Environment.ExitCode = 0;
                 }
@@ -129,44 +108,6 @@ namespace MyAlbumSetup
             using (var form = new SetupForm())
             {
                 Application.Run(form);
-            }
-        }
-
-        private static bool TrySelfElevate(string[] args)
-        {
-            try
-            {
-                var info = new ProcessStartInfo(Application.ExecutablePath);
-                info.UseShellExecute = true;
-                info.Verb = "runas";
-
-                foreach (string argument in args)
-                {
-                    info.Arguments += (info.Arguments.Length == 0 ? "" : " ") + argument;
-                }
-
-                Process.Start(info);
-                return true;
-            }
-            catch
-            {
-                // 用户点了"否"：继续用普通身份安装（计划任务那步会失败，界面上会说明）
-                return false;
-            }
-        }
-
-        private static bool IsElevated()
-        {
-            try
-            {
-                var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
-                var principal = new System.Security.Principal.WindowsPrincipal(identity);
-
-                return principal.IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
-            }
-            catch
-            {
-                return false;
             }
         }
 
@@ -191,26 +132,13 @@ namespace MyAlbumSetup
                 {
                     noRegistry = true;
                 }
-                else if (lower == "/notask")
-                {
-                    noTask = true;
-                }
                 else if (lower == "/nolaunch")
                 {
                     noLaunch = true;
                 }
-                else if (lower == "/noelevate")
-                {
-                    noElevate = true;
-                }
                 else if (lower.StartsWith("/dir="))
                 {
                     installDir = argument.Substring(5).Trim().Trim('"');
-                }
-                else if (lower.StartsWith("/delete="))
-                {
-                    // 卸载时用：要删的目标目录
-                    installDir = argument.Substring(8).Trim().Trim('"');
                 }
             }
         }
@@ -349,9 +277,17 @@ namespace MyAlbumSetup
 
         private static void DoInstall(Action<int, int, string> progress, Action<string> status)
         {
+            installDir = Path.GetFullPath(installDir).TrimEnd(Path.DirectorySeparatorChar);
+            if (installDir.Length <= 2) throw new InvalidOperationException("请选择专用文件夹。");
             // 覆盖安装（升级/重装）时先把正在跑的相册关掉，否则 exe/node 被占用会写不进去
             if (Directory.Exists(installDir))
             {
+                if (Directory.GetFileSystemEntries(installDir).Length > 0 &&
+                    !(File.Exists(Path.Combine(installDir, "install.json")) &&
+                      File.Exists(Path.Combine(installDir, UninstallExeName))))
+                {
+                    throw new InvalidOperationException("请选择空目录，或已有的我的相册安装目录。");
+                }
                 if (status != null)
                 {
                     status("正在关掉正在运行的相册…");
@@ -444,86 +380,6 @@ namespace MyAlbumSetup
 
                 WriteUninstallRegistry();
             }
-
-            if (!noTask)
-            {
-                if (status != null)
-                {
-                    status("正在登记免 UAC 的启动任务…");
-                }
-
-                try
-                {
-                    RegisterElevatedTask();
-                    taskNote = "启动时不再弹 UAC（已登记管理员启动任务）";
-                }
-                catch (Exception error)
-                {
-                    // 这一步失败不影响安装：只是启动时会以普通身份运行
-                    taskNote = "没能登记管理员启动任务（" + error.Message + "）——\r\n" +
-                               "启动时会以普通身份运行；需要的话右键安装包选「以管理员身份运行」再装一次";
-                }
-            }
-        }
-
-        // 登记一个"以最高权限运行、没有触发器"的计划任务。
-        // 启动器不是管理员时会 `schtasks /Run` 触发它 —— 这样每次启动都是管理员身份，
-        // 但**不会再弹 UAC**（用户明确要求：别每次都弹）。
-        // 登记这一步本身需要管理员，所以安装程序会请求提权（只弹这一次）。
-        private static void RegisterElevatedTask()
-        {
-            string launcher = Path.Combine(installDir, AppExeName);
-            string script =
-                "$action = New-ScheduledTaskAction -Execute '" + launcher.Replace("'", "''") + "' " +
-                "-Argument '--via-task';" +
-                "$principal = New-ScheduledTaskPrincipal -UserId \"$env:USERDOMAIN\\$env:USERNAME\" " +
-                "-LogonType Interactive -RunLevel Highest;" +
-                "$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries " +
-                "-DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero);" +
-                "Register-ScheduledTask -TaskName '" + TaskName + "' -Action $action " +
-                "-Principal $principal -Settings $settings -Force | Out-Null";
-
-            var outcome = RunPowerShell(script);
-
-            if (outcome != 0)
-            {
-                throw new InvalidOperationException(
-                    "登记计划任务失败（退出码 " + outcome + "）—— 启动时会以普通身份运行，" +
-                    "如果浏览器打不开窗口，可以右键安装包用管理员身份再装一次。");
-            }
-        }
-
-        private static void RemoveElevatedTask()
-        {
-            RunPowerShell(
-                "Unregister-ScheduledTask -TaskName '" + TaskName + "' -Confirm:$false " +
-                "-ErrorAction SilentlyContinue | Out-Null");
-        }
-
-        private static int RunPowerShell(string script)
-        {
-            try
-            {
-                var info = new ProcessStartInfo("powershell.exe");
-                info.Arguments = "-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \"" +
-                    script.Replace("\"", "\\\"") + "\"";
-                info.CreateNoWindow = true;
-                info.UseShellExecute = false;
-
-                using (Process process = Process.Start(info))
-                {
-                    if (!process.WaitForExit(60000))
-                    {
-                        return -1;
-                    }
-
-                    return process.ExitCode;
-                }
-            }
-            catch
-            {
-                return -1;
-            }
         }
 
         private static void CreateShortcut(string linkPath, string targetPath, string workingDir)
@@ -567,7 +423,7 @@ namespace MyAlbumSetup
             {
                 string version = ReadInstalledVersion();
 
-                using (RegistryKey key = Registry.LocalMachine.CreateSubKey(RegistryKeyPath))
+                using (RegistryKey key = Registry.CurrentUser.CreateSubKey(RegistryKeyPath))
                 {
                     key.SetValue("DisplayName", AppTitle);
                     key.SetValue("DisplayVersion", version);
@@ -584,9 +440,8 @@ namespace MyAlbumSetup
             }
             catch (Exception error)
             {
-                // 没提权时写不了 HKLM —— 不影响使用，界面上会说明
                 throw new InvalidOperationException(
-                    "写卸载信息失败（需要管理员权限）：" + error.Message);
+                    "写卸载信息失败：" + error.Message);
             }
         }
 
@@ -619,9 +474,13 @@ namespace MyAlbumSetup
 
         private static void RunUninstall()
         {
-            if (installDir.Length == 0)
+            // 只卸载本程序所在的副本，忽略外部传入的目标路径。
+            installDir = Path.GetDirectoryName(Application.ExecutablePath);
+            if (!File.Exists(Path.Combine(installDir, "install.json")) ||
+                !File.Exists(Path.Combine(installDir, AppExeName)))
             {
-                installDir = Path.GetDirectoryName(Application.ExecutablePath);
+                Environment.ExitCode = 1;
+                return;
             }
 
             if (!silent)
@@ -629,7 +488,7 @@ namespace MyAlbumSetup
                 DialogResult answer = MessageBox.Show(
                     "确定要卸载" + AppTitle + "吗？\r\n\r\n" +
                     "安装目录（包括缓存和索引）：\r\n" + installDir + "\r\n\r\n" +
-                    "缓存和索引会被一起删掉，原始照片不受影响。",
+                    "将删除 app、runtime、cache、data 目录，请先移出自行放入的文件。",
                     AppTitle + " · 卸载",
                     MessageBoxButtons.YesNo,
                     MessageBoxIcon.Warning);
@@ -640,22 +499,23 @@ namespace MyAlbumSetup
                 }
             }
 
-            if (!IsElevated() && !noElevate && TrySelfElevateForUninstall())
-            {
-                return;
-            }
-
             try
             {
                 KillRunningApp();
-                RemoveShortcuts();
-                RemoveElevatedTask();
+                if (!noShortcuts) RemoveShortcuts();
 
                 if (!noRegistry)
                 {
                     try
                     {
-                        Registry.LocalMachine.DeleteSubKeyTree(RegistryKeyPath, false);
+                        using (var key = Registry.CurrentUser.OpenSubKey(RegistryKeyPath))
+                        {
+                            if (key != null && string.Equals(key.GetValue("InstallLocation") as string,
+                                installDir, StringComparison.OrdinalIgnoreCase))
+                            {
+                                Registry.CurrentUser.DeleteSubKeyTree(RegistryKeyPath, false);
+                            }
+                        }
                     }
                     catch
                     {
@@ -690,25 +550,6 @@ namespace MyAlbumSetup
                     MessageBox.Show("卸载时出错：" + error.Message, AppTitle,
                         MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
-            }
-        }
-
-        private static bool TrySelfElevateForUninstall()
-        {
-            try
-            {
-                var info = new ProcessStartInfo(Application.ExecutablePath);
-                info.UseShellExecute = true;
-                info.Verb = "runas";
-                info.Arguments = "/silent /delete=\"" + installDir + "\"";
-
-                Process.Start(info);
-                return true;
-            }
-            catch
-            {
-                // 用户拒绝了 UAC：继续用普通身份卸载（卸载自己的目录通常也没问题）
-                return false;
             }
         }
 
@@ -759,22 +600,26 @@ namespace MyAlbumSetup
             }
         }
 
-        // 卸载器自己就在要删的目录里，删不掉自己 —— 交给一个延时的小 cmd 来收尾
+        // 只清理应用的目录。根目录有其他文件时保留它们和目录本身。
         private static void ScheduleDirectoryRemoval(string target)
         {
-            string command = "/c ping -n 3 127.0.0.1 > nul & rmdir /s /q \"" + target + "\"";
+            foreach (string name in new[] { "app", "runtime", "cache", "data" })
+            {
+                string folder = Path.Combine(target, name);
+                if (Directory.Exists(folder)) Directory.Delete(folder, true);
+            }
+            File.Delete(Path.Combine(target, AppExeName));
+            File.Delete(Path.Combine(target, "install.json"));
 
-            try
-            {
-                var info = new ProcessStartInfo("cmd.exe", command);
-                info.CreateNoWindow = true;
-                info.UseShellExecute = false;
-                Process.Start(info);
-            }
-            catch
-            {
-                // 实在不行就留给用户手动删
-            }
+            // 卸载器正在运行，延迟删除自身。最后仅尝试移除空目录。
+            var info = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, "cmd.exe"));
+            info.WorkingDirectory = Environment.SystemDirectory;
+            info.CreateNoWindow = true;
+            info.UseShellExecute = false;
+            info.EnvironmentVariables["ALBUM_DIR"] = target;
+            info.Arguments = "/d /v:off /c ping -n 3 127.0.0.1 > nul & " +
+                "del /q \"%ALBUM_DIR%\\MyAlbumUninstall.exe\" & rmdir \"%ALBUM_DIR%\"";
+            Process.Start(info);
         }
 
         // --- 安装界面 -------------------------------------------------------------
@@ -806,7 +651,7 @@ namespace MyAlbumSetup
 
                 var note = new Label();
                 note.Text = "自包含（自带 Node 运行时），不需要预装任何东西。\r\n" +
-                            "装的时候会请求一次管理员权限（用于登记免 UAC 启动任务），之后启动不再弹窗。\r\n" +
+                            "仅为当前用户安装，请选择可写的相册专用目录。\r\n" +
                             "缓存和索引会放在安装目录里，卸载时一起删除。";
                 note.SetBounds(16, 44, 480, 54);
 
@@ -950,9 +795,7 @@ namespace MyAlbumSetup
                     AppTitle + " 装好了。\r\n\r\n" +
                     "安装目录：" + installDir + "\r\n" +
                     "缓存和索引也在里面（cache、data）。\r\n\r\n" +
-                    (taskNote.Length > 0 ? taskNote + "\r\n\r\n" : "") +
-                    "双击桌面快捷方式启动。想换照片文件夹时，界面里点「选择照片文件夹」；\r\n" +
-                    "万一那个窗口出不来，托盘图标右键有「手动指定照片文件夹…」。",
+                    "在相册里点「选择照片文件夹」。关闭最后一个窗口后，服务将在约 8 秒后退出。",
                     AppTitle, MessageBoxButtons.OK, MessageBoxIcon.Information);
 
                 Close();

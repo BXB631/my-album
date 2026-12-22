@@ -14,7 +14,7 @@ const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
 const STAGING = path.join(ROOT, 'build', 'pack', 'staging');
-const photos = process.argv[2] || path.join(ROOT, '..', 'testmedia');
+const photos = process.argv[2] || path.join(require('./workspace'), 'testmedia');
 const port = 3311;
 
 function get(pathname, { raw = false } = {}) {

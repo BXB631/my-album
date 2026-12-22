@@ -312,7 +312,7 @@ async function main() {
     }
 
     check(
-      aggregate.includes('都试过了') && aggregate.includes('手动指定照片文件夹'),
+      aggregate.includes('都试过了') && aggregate.includes('写入权限') && !aggregate.includes('托盘'),
       '全部失败时给出"试过哪些位置 + 怎么办"的提示',
       aggregate.split('\r\n')[0]
     );

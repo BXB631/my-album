@@ -1,7 +1,6 @@
 // 打包：产出「安装包」用的载荷，以及一份可以直接双击运行的免安装版。
 //
 //   node tools/pack.js                  # 建载荷 + 安装包 + 免安装版（不需要 Inno Setup）
-//   node tools/pack.js --installer      # 上面全做，再用 ISCC 编译一份 Inno 版安装包
 //   node tools/pack.js --skip-check     # 跳过"真跑一遍服务"的自检（不推荐）
 //
 // 产出：
@@ -27,7 +26,7 @@ const zlib = require('node:zlib');
 const { signFiles } = require('./sign');
 
 const ROOT = path.join(__dirname, '..');
-const WORKSPACE = path.join(ROOT, '..');
+const WORKSPACE = require('./workspace');
 const BUILD = path.join(ROOT, 'build', 'pack');
 const STAGING = path.join(BUILD, 'staging');
 const PORTABLE_ROOT = path.join(WORKSPACE, '成品');
@@ -43,8 +42,6 @@ const PICKER_BUILD_DIR = path.join(ROOT, 'build', 'picker');
 const SETUP_BUILD = path.join(BUILD, 'setup');
 const SETUP_SOURCE = path.join(ROOT, 'installer', 'setup', 'MyAlbumSetup.cs');
 const UNINSTALL_EXE = 'MyAlbumUninstall.exe';
-const ISS_FILE = path.join(ROOT, 'installer', 'my-album.iss');
-
 const conflicts = [];
 const skipped = [];
 
@@ -474,7 +471,7 @@ async function buildStaging() {
   await signFiles([
     path.join(STAGING, 'MyAlbum.exe'),
     path.join(appDir, 'picker', 'MyAlbumPicker.exe'),
-  ]);
+  ], { required: true });
 
   await fsp.writeFile(
     path.join(STAGING, 'install.json'),
@@ -601,7 +598,7 @@ async function buildSetup() {
     SETUP_SOURCE,
   ], { stdio: 'inherit' });
 
-  await signFiles([uninstallerPath]);
+  await signFiles([uninstallerPath], { required: true });
 
   const payload = path.join(SETUP_BUILD, 'payload.bin');
   await buildPayload(payload);
@@ -617,7 +614,7 @@ async function buildSetup() {
     SETUP_SOURCE,
   ], { stdio: 'inherit' });
 
-  await signFiles([target]);
+  await signFiles([target], { required: true });
 
   return target;
 }
@@ -627,15 +624,11 @@ async function copyToPortable() {
 
   await fsp.mkdir(PORTABLE_ROOT, { recursive: true });
 
-  try {
-    await fsp.rm(target, { recursive: true, force: true });
-  } catch (error) {
-    throw new Error(
-      `旧的免安装版目录删不掉（${error.code || error.message}）：\n` +
-        `  ${target}\n` +
-        '  多半是上一次启动的相册还在跑（它占着里面的 exe）。\n' +
-        '  从托盘右键"退出"，或在任务管理器里结束 MyAlbum.exe / node.exe，然后重跑打包。'
-    );
+  // 旧目录可能保存了用户的设置、索引及其他文件，整份保留。
+  if (fs.existsSync(target)) {
+    const backup = target + '.bak-' + Date.now();
+    await fsp.rename(target, backup);
+    log('· 之前的免安装版已保留在 ' + backup);
   }
 
   log('· 生成免安装版…');
@@ -644,46 +637,7 @@ async function copyToPortable() {
   return target;
 }
 
-// --- 可选的 Inno Setup 路径 -------------------------------------------------
-
-function findIscc() {
-  const explicit = process.env.ISCC_PATH;
-
-  if (explicit && fs.existsSync(explicit)) {
-    return explicit;
-  }
-
-  const candidates = [
-    path.join(process.env['ProgramFiles(x86)'] || '', 'Inno Setup 6', 'ISCC.exe'),
-    path.join(process.env.ProgramFiles || '', 'Inno Setup 6', 'ISCC.exe'),
-    path.join(process.env.LOCALAPPDATA || '', 'Programs', 'Inno Setup 6', 'ISCC.exe'),
-  ];
-
-  return candidates.find((candidate) => candidate && fs.existsSync(candidate)) || null;
-}
-
-function buildInnoInstaller() {
-  const iscc = findIscc();
-
-  if (!iscc) {
-    log('');
-    log('· 没找到 Inno Setup 的 ISCC.exe，跳过 Inno 版安装包。');
-    log('  （我们自己的安装包已经产出了；这条只是额外可选项）');
-    return false;
-  }
-
-  log(`· 用 Inno Setup 编译额外一份安装包（${iscc}）…`);
-  execFileSync(iscc, [`/DMyAppVersion=${VERSION}`, `/DMyPayload=${STAGING}`, ISS_FILE], {
-    stdio: 'inherit',
-  });
-
-  return true;
-}
-
-// --- 主流程 -----------------------------------------------------------------
-
 async function main() {
-  const withInstaller = process.argv.includes('--installer');
   const skipCheck = process.argv.includes('--skip-check');
 
   log(`我的相册 ${VERSION} · 打包`);
@@ -706,17 +660,11 @@ async function main() {
     portable = await copyToPortable();
     log(`· 免安装版：${path.relative(WORKSPACE, portable)}`);
   } catch (error) {
-    // 免安装版只是附带的产物：上一次的相册还在跑就会删不掉目录，
+    // 免安装版只是附带的产物：上一次的相册还在跑就可能无法移动目录，
     // 这种情况不该让整个打包失败（安装包已经好了）。
     log('');
     log(`! 免安装版没有重新生成：${error.message}`);
     log('  （安装包不受影响；想刷新免安装版就先把正在跑的相册退出，再重跑打包）');
-  }
-
-  let innoBuilt = false;
-
-  if (withInstaller) {
-    innoBuilt = buildInnoInstaller();
   }
 
   const payloadBytes = await dirSize(STAGING);
@@ -738,12 +686,6 @@ async function main() {
   log('           卸载：<安装目录>\\MyAlbumUninstall.exe（缓存和索引一起删）');
   log('');
   log('整理成 GitHub Release 用的形式：pnpm release');
-
-  if (!innoBuilt) {
-    log('');
-    log('（另有一份 Inno Setup 脚本 installer\\my-album.iss，装了 Inno Setup 6 后');
-    log('  可以用 `node tools\\pack.js --installer` 再产出一个 Inno 版安装包。）');
-  }
 }
 
 main().catch((error) => {

@@ -25,22 +25,25 @@ const { openOriginal } = require('./lib/launcher');
 const app = express();
 let folderPickerBusy = false;
 
-// 启动器用它判断"浏览器到底有没有把页面加载出来"（无边框窗口失败时能自动回退成普通窗口）。
-// 任何"像前端在启动"的请求都会刷新这个时间戳：首页、前端启动时要的那几个接口。
+// 只在桌面启动器下跟踪窗口。普通 API 请求和后台扫描不会延长窗口寿命。
 let lastPageRequestAt = 0;
-
-app.use((req, res, next) => {
-  if (
-    req.method === 'GET' &&
-    (req.path === '/' ||
-      req.path === '/index.html' ||
-      req.path === '/api/source' ||
-      req.path.startsWith('/api/library/'))
-  ) {
-    lastPageRequestAt = Date.now();
+let windows = 0;
+let exitTimer;
+app.get('/api/desktop-session', (req, res) => {
+  if (process.env.MY_ALBUM_DESKTOP !== '1') {
+    return res.sendStatus(204);
   }
-
-  next();
+  lastPageRequestAt = Date.now();
+  clearTimeout(exitTimer);
+  windows++;
+  res.set({ 'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store' });
+  res.once('close', () => {
+    if (--windows === 0) {
+      // 给刷新页面和 EventSource 自动重连留出时间。
+      exitTimer = setTimeout(() => process.exit(0), 8000);
+    }
+  });
+  res.write('retry: 1000\n\n');
 });
 
 app.disable('x-powered-by');

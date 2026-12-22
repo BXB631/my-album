@@ -3,30 +3,18 @@
 //
 //   node tools/test-setup.js        # 需要先跑过一次 pnpm pack
 
-const { spawnSync } = require('node:child_process');
+const { spawn, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const WORKSPACE = path.join(ROOT, '..');
+const WORKSPACE = require('./workspace');
 const STAGING = path.join(ROOT, 'build', 'pack', 'staging');
 const TARGET = path.join(ROOT, 'test-runtime', 'setup-test');
 
-// 找最新的安装包（版本号会变，别写死）
 function findSetupExe() {
-  const folder = path.join(WORKSPACE, '成品');
-
-  if (!fs.existsSync(folder)) {
-    return null;
-  }
-
-  const candidates = fs
-    .readdirSync(folder)
-    .filter((name) => /^我的相册-.*-安装包\.exe$/.test(name))
-    .map((name) => path.join(folder, name))
-    .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs);
-
-  return candidates[0] || null;
+  const file = path.join(WORKSPACE, '成品', '我的相册-' + require('../package.json').version + '-安装包.exe');
+  return fs.existsSync(file) ? file : null;
 }
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -79,7 +67,7 @@ function listFiles(root) {
   {
     const result = spawnSync(
       SETUP,
-      ['/silent', `/dir=${TARGET}`, '/noshortcuts', '/noregistry', '/nolaunch', '/noelevate', '/notask'],
+      ['/silent', `/dir=${TARGET}`, '/noshortcuts', '/noregistry', '/nolaunch'],
       { stdio: 'ignore', timeout: 300000 }
     );
 
@@ -121,11 +109,7 @@ function listFiles(root) {
     fs.rmSync(checkFile, { force: true });
 
     const launcher = path.join(TARGET, 'MyAlbum.exe');
-    const child = spawnSync(launcher, ['--check'], {
-      stdio: 'ignore',
-      timeout: 90000,
-    });
-
+    const child = spawn(launcher, ['--check'], { stdio: 'ignore' });
     let content = '';
 
     for (let i = 0; i < 100; i += 1) {
@@ -138,7 +122,11 @@ function listFiles(root) {
 
     check(content.startsWith('OK port='), '启动器自检通过', content || '(没有结果)');
     console.log(`     ${content}`);
-    check(child.status === 0 || content.length > 0, '自检进程正常结束');
+    fs.writeFileSync(path.join(TARGET, 'cache', 'pack-stop.txt'), 'stop');
+    for (let i = 0; i < 50 && child.exitCode === null; i++) await delay(200);
+    check(child.exitCode === 0, '自检进程正常结束');
+    if (child.exitCode !== 0) throw new Error('启动器未正常退出，停止卸载测试');
+
   }
 
   console.log('\n[3] 装出来的选择窗口会把自己放在哪（提权场景的关键）');
@@ -190,14 +178,53 @@ function listFiles(root) {
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 
-  console.log('\n[4] 卸载（连缓存一起删）');
+  console.log('\n[4] 窗口连接、刷新和自动退出');
   {
-    fs.writeFileSync(path.join(TARGET, 'cache', 'pack-stop.txt'), 'stop');
-    await delay(1500);
+    const portFile = path.join(TARGET, 'cache', 'server.port');
+    const launcher = spawn(path.join(TARGET, 'MyAlbum.exe'), ['--no-browser'], {
+      stdio: 'ignore',
+    });
+    let base;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      await delay(200);
+      if (!fs.existsSync(portFile)) continue;
+      const url = 'http://127.0.0.1:' + fs.readFileSync(portFile, 'utf8').trim();
+      const health = await fetch(url + '/api/health').catch(() => null);
+      if (health?.ok) {
+        base = url;
+        break;
+      }
+    }
+    if (!base) throw new Error('桌面服务启动失败');
+    async function openPage() {
+      const response = await fetch(base + '/api/desktop-session');
+      if (response.status !== 200 || !response.headers.get('content-type')?.includes('text/event-stream')) {
+        throw new Error('没有收到页面连接');
+      }
+      return response.body;
+    }
+    const first = await openPage();
+    const second = await openPage();
+    await first.cancel();
+    await delay(8500);
+    check(launcher.exitCode === null, '关闭一个窗口不影响另一个窗口');
+    await second.cancel();
+    await delay(1000);
+    const refreshed = await openPage();
+    await delay(8000);
+    check(launcher.exitCode === null, '刷新重连会取消退出');
+    await refreshed.cancel();
+    const start = Date.now();
+    for (let i = 0; i < 60 && launcher.exitCode === null; i++) await delay(200);
+    check(launcher.exitCode === 0 && !fs.existsSync(portFile) && Date.now() - start >= 7500,
+      '最后一个窗口关闭后正常退出，耗时 ' + (Date.now() - start) + ' ms');
+  }
 
+  console.log('\n[5] 卸载（连缓存一起删）');
+  {
     const result = spawnSync(
       path.join(TARGET, 'MyAlbumUninstall.exe'),
-      ['/silent', `/delete=${TARGET}`, '/noshortcuts', '/noregistry', '/noelevate'],
+      ['/silent', '/noshortcuts', '/noregistry'],
       { stdio: 'ignore', timeout: 120000 }
     );
 

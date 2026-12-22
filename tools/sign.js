@@ -6,11 +6,11 @@
 // 证书来源（优先级从高到低）：
 //   1. MY_ALBUM_SIGN_PFX + MY_ALBUM_SIGN_PASSWORD   —— 你买的正经证书（.pfx）
 //   2. MY_ALBUM_SIGN_THUMBPRINT                     —— 证书已经在证书库里（按指纹找）
-//   3. 开发自签证书 build\signing\dev-cert.pfx      —— 默认，第一次自动生成
+//   3. 开发自签证书 .signing\dev-cert.pfx      —— 默认，第一次自动生成
 // 可选：MY_ALBUM_SIGN_TIMESTAMP=<URL> 加时间戳（需要联网；离线时别设）
 //
 // 说明：自签证书只能证明"这几个 exe 是同一个来源"，**不会**消掉别人机器上的
-// SmartScreen 警告 —— 那需要 CA 签发的证书（EV 证书立刻有信誉，OV 要攒）。等你有正式证书，
+// SmartScreen 警告 —— 那需要 CA 签发的证书，新版本仍可能收到提示。等你有正式证书，
 // 把 pfx 路径塞进环境变量再打包即可，其余流程不用改。
 
 'use strict';
@@ -38,16 +38,16 @@ function runOnce(files) {
     '-File',
     path.join(__dirname, 'sign.ps1'),
     '-Files',
-    ...files,
+    // Windows PowerShell -File 不能从多个命令行参数绑定字符串数组。
+    files.join('|'),
     '-ResultFile',
     RESULT_FILE,
   ];
 
   const pfx = process.env.MY_ALBUM_SIGN_PFX;
-  const password = process.env.MY_ALBUM_SIGN_PASSWORD || '';
 
   if (pfx) {
-    args.push('-Pfx', pfx, '-Password', password);
+    args.push('-Pfx', pfx);
   } else if (process.env.MY_ALBUM_SIGN_THUMBPRINT) {
     args.push('-Thumbprint', process.env.MY_ALBUM_SIGN_THUMBPRINT);
   } else {
@@ -65,7 +65,13 @@ function runOnce(files) {
   }
 
   try {
-    return JSON.parse(fs.readFileSync(RESULT_FILE, 'utf8'));
+    const result = JSON.parse(fs.readFileSync(RESULT_FILE, 'utf8'));
+    if (result.ok && !files.every((file) => result.entries.some((entry) =>
+      entry.file === file && entry.thumbprint && entry.thumbprint === result.thumbprint))) {
+      result.ok = false;
+      result.reason = '部分文件没有写入指定签名';
+    }
+    return result;
   } catch {
     return { ok: false, skipped: false, reason: '签名结果文件读不出来', entries: [] };
   }
@@ -101,13 +107,13 @@ async function signFiles(files, { required = false, quiet = false, attempts = 3 
       console.log(`· 代码签名：跳过（${result.reason || '没有可用证书'}）`);
     } else {
       console.log(
-        `· 代码签名：${result.ok ? '成功' : '失败'}（${result.subject || '?'}，` +
+        `· 代码签名：${result.ok ? '已写入，信任状态见下方' : '失败'}（${result.subject || '?'}，` +
           `${String(result.thumbprint || '').slice(0, 16)}…）`
       );
 
       for (const entry of result.entries || []) {
         const name = path.basename(entry.file);
-        const marker = entry.subject ? '✓' : '✗';
+        const marker = entry.status === 'Valid' ? '✓' : '!';
         console.log(`    ${marker} ${name}  ${entry.status}${entry.error ? `  ${entry.error}` : ''}`);
       }
     }

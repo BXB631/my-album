@@ -20,7 +20,7 @@ const http = require('node:http');
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const MEDIA = path.join(ROOT, '..', 'testmedia');
+const MEDIA = path.join(require('./workspace'), 'testmedia');
 const RUNTIME = path.join(ROOT, 'test-runtime', 'live');
 const PHOTOS = path.join(RUNTIME, 'photos');
 const DATA = path.join(RUNTIME, 'data');

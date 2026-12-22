@@ -1,6 +1,6 @@
 {
   "name": "ios-dark-album",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "description": "我的相册 - 本地照片/视频浏览（Node.js 服务 + 浏览器，无需 Electron）",
   "author": "My Album",
@@ -19,7 +19,6 @@
     "test:color": "node tools/test-heic-color.js",
     "test:paths": "node tools/test-install-paths.js",
     "pack": "node tools/pack.js",
-    "pack:installer": "node tools/pack.js --installer",
     "pack:verify": "node tools/verify-pack.js",
     "pack:test": "node tools/test-setup.js",
     "release": "node tools/release.js",

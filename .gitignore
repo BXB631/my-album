@@ -18,6 +18,8 @@ build/
 成品/
 release/
 .signing/
+.demo-probe/
+/workspace.local.json
 .test-*/
 *.log
 debug.log

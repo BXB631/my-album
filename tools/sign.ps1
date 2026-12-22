@@ -1,7 +1,7 @@
 param(
-  [Parameter(Mandatory = $true)][string[]]$Files,
+  [Parameter(Mandatory = $true)][string]$Files,
   [string]$Pfx = '',
-  [string]$Password = '',
+  [string]$Password = $env:MY_ALBUM_SIGN_PASSWORD,
   [string]$Thumbprint = '',
   [string]$Timestamp = '',
   [switch]$EnsureDevCert = $false,
@@ -11,6 +11,7 @@ param(
 # NOTE: keep this file ASCII-only (Windows PowerShell 5.1 reads BOM-less UTF-8 as ANSI).
 
 $ErrorActionPreference = 'Stop'
+Import-Module (Join-Path $PSHOME 'Modules\Microsoft.PowerShell.Security\Microsoft.PowerShell.Security.psd1')
 Add-Type -AssemblyName System.Core
 
 $flags = [System.Security.Cryptography.X509Certificates.X509KeyStorageFlags]::EphemeralKeySet
@@ -57,16 +58,8 @@ function Resolve-Certificate() {
   $effective = if ([string]::IsNullOrEmpty($Password)) { $null } else { $Password }
 
   if ($Pfx -and (Test-Path -LiteralPath $Pfx)) {
-    try {
-      return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
-        $Pfx, $effective, $flags)
-    } catch {
-      # 读不出来（文件坏了/被别的东西占着/密码不对）：
-      # 要的是开发证书的话就重新生成一张，别让整个签名流程莫名跳过
-      if (-not $EnsureDevCert) { throw }
-      Remove-Item -LiteralPath $Pfx -Force -ErrorAction SilentlyContinue
-      return New-DevCertificate $Pfx
-    }
+    return [System.Security.Cryptography.X509Certificates.X509Certificate2]::new(
+      $Pfx, $effective, $flags)
   }
 
   if ($Thumbprint) {
@@ -105,7 +98,7 @@ if (-not $certificate) {
   exit 2
 }
 
-foreach ($file in $Files) {
+foreach ($file in $Files.Split('|')) {
   $entry = @{ file = $file; status = 'unknown'; subject = ''; thumbprint = ''; error = '' }
 
   try {
@@ -140,7 +133,10 @@ foreach ($file in $Files) {
   [void]$results.Add($entry)
 }
 
-$failed = @($results | Where-Object { $_.subject -eq '' }).Count
+$failed = @($results | Where-Object {
+  $_.thumbprint -ne $certificate.Thumbprint -or
+    ($_.status -ne 'Valid' -and (-not $EnsureDevCert -or $_.status -notin 'UnknownError','NotTrusted'))
+}).Count
 
 $payload = @{
   ok = ($failed -eq 0)

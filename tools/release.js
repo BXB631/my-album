@@ -21,7 +21,7 @@ const fsp = fs.promises;
 const path = require('node:path');
 
 const ROOT = path.join(__dirname, '..');
-const WORKSPACE = path.join(ROOT, '..');
+const WORKSPACE = require('./workspace');
 const RELEASE_ROOT = path.join(WORKSPACE, 'release');
 const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
 const VERSION = pkg.version;
@@ -37,6 +37,10 @@ const SOURCE_EXCLUDES = new Set([
   'release',
   '成品',
   '.git',
+  '.demo-probe',
+  'workspace.local.json',
+  '.pnpm-store',
+  'photos',
   // 开发用自签证书（带私钥）绝不能发出去
   '.signing',
 ]);
@@ -144,22 +148,6 @@ function sha256(file) {
   return hash.digest('hex');
 }
 
-function findArtifact(pattern) {
-  const folder = path.join(WORKSPACE, '成品');
-
-  if (!fs.existsSync(folder)) {
-    return null;
-  }
-
-  const candidates = fs
-    .readdirSync(folder)
-    .filter((name) => pattern.test(name))
-    .map((name) => path.join(folder, name))
-    .sort((left, right) => fs.statSync(right).mtimeMs - fs.statSync(left).mtimeMs);
-
-  return candidates[0] || null;
-}
-
 function releaseNotes(assets) {
   return `# 我的相册 ${VERSION}
 
@@ -188,17 +176,16 @@ Get-FileHash .\\我的相册-${VERSION}-安装包.exe -Algorithm SHA256
 
 ## 安装/使用
 
-1. 双击安装包 → 选目录（默认在用户目录下）→ 安装（会请求一次管理员权限，用于登记"免 UAC 启动"）
+1. 双击安装包 → 选目录（默认在用户目录下）→ 安装（按当前用户安装）
 2. 双击桌面快捷方式 → 用你默认的浏览器开一个无边框窗口
 3. 进相册后点 **选择照片文件夹**，选你的照片目录
-4. 退出：托盘图标右键 → 退出（关窗口不会退出）
+4. 退出：关闭最后一个相册窗口，约 8 秒后服务自动退出
 
 ## 说明
 
-- **首次运行会被 SmartScreen 拦一下**：安装包是用自签证书签的，只能证明"这一批文件同源"，
-  别人机器上仍然会提示"未知发布者"。要有正式信誉需要 CA 签发的代码签名证书。
+- Windows 可能显示 SmartScreen 提醒。请核对下载来源和文件校验值。
 - 数据位置：安装版的缓存/索引/设置都在安装目录里（\`cache\`、\`data\`）；
-  卸载会连它们一起删掉，原始照片不受影响。
+  卸载会删除程序文件、缓存和设置，请把照片放在该目录之外。
 - 已知限制：浏览器/显卡不支持 HEVC 时会转码（第一次看会等一两秒）；
   HEIC 预览有 2560px 上限；实况照片需要 HEIC + MOV 同名配对。
 
@@ -247,27 +234,29 @@ ${assets.map((asset) => `  "release\\v${VERSION}\\${asset.name}"`).join(" `\n")}
 
 1. 改 \`package.json\` 的 \`version\`
 2. 更新 \`CHANGELOG.md\`
-3. \`pnpm pack\`（会编译 + 自检 + 签名）、\`pnpm release\`（整理 release 目录）
+3. \`pnpm run pack\`（会编译 + 自检 + 签名）、\`pnpm release\`（整理 release 目录）
 4. 重复第 2 步（tag + Release）
 `;
 
 async function main() {
   log(`我的相册 ${VERSION} · 整理发布件`);
 
-  const installer = findArtifact(/^我的相册-.*-安装包\.exe$/);
+  const installer = path.join(WORKSPACE, '成品', '我的相册-' + VERSION + '-安装包.exe');
   // 免安装版的 zip 直接从 build\pack\staging 打（那是刚通过自检的那棵树），
   // 不去碰 成品\ 里的目录 —— 万一有进程占着它的文件，打包也不会受影响。
   const staging = path.join(ROOT, 'build', 'pack', 'staging');
 
-  if (!installer) {
-    throw new Error('成品\\ 里没有找到安装包，先跑一次 `pnpm pack` 吧。');
+  if (!fs.existsSync(installer)) {
+    throw new Error('成品\\ 里没有找到安装包，先跑一次 `pnpm run pack` 吧。');
   }
 
   if (!fs.existsSync(path.join(staging, 'MyAlbum.exe'))) {
-    throw new Error('build\\pack\\staging 里没有东西，先跑一次 `pnpm pack` 吧。');
+    throw new Error('build\\pack\\staging 里没有东西，先跑一次 `pnpm run pack` 吧。');
   }
 
-  await fsp.rm(TARGET, { recursive: true, force: true });
+  const manifest = JSON.parse(await fsp.readFile(path.join(staging, 'install.json'), 'utf8'));
+  if (manifest.version !== VERSION) throw new Error('打包版本不一致，请重新执行 pnpm run pack');
+  if (fs.existsSync(TARGET)) throw new Error('发布目录已存在，请先备份并移走：' + TARGET);
   await fsp.mkdir(TARGET, { recursive: true });
 
   const installerName = `我的相册-${VERSION}-安装包.exe`;

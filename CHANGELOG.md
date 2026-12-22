@@ -7,6 +7,14 @@ and this project follows [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [2.0.1] - 2026-12-22
+
+- 取消托盘。最后一个窗口断开 8 秒后退出，刷新页面可重新连接。
+- 按当前用户安装、运行和卸载，取消管理员计划任务。旧版已登记的系统项不自动修改。
+- 合并为一套安装器。修复多文件签名、同版本免安装版数据被覆盖以及发布件版本混用的问题。
+
+## 2.0.0 发布时已包含的开发记录
+
 ### Added
 
 - **代码签名**（`tools/sign.js` + `tools/sign.ps1`，用系统自带的 `Set-AuthenticodeSignature`，
