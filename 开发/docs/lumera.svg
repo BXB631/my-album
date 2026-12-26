@@ -1,0 +1,219 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1120" viewBox="0 0 1600 1120">
+<defs>
+  <linearGradient id="gold" x2="1" y2="1">
+    <stop stop-color="#E4D0AD"/>
+    <stop offset="1" stop-color="#B99769"/>
+  </linearGradient>
+  <style>
+    .bg{fill:#101011}.panel{fill:#1B1B1D}.surface{fill:#252527}
+    .line{stroke:#363638;stroke-width:1}
+    .white{fill:#EAEAEA;font-family:Arial,sans-serif}
+    .muted{fill:#89898E;font-family:Arial,sans-serif}
+    .gold{fill:#C6AB86;font-family:Arial,sans-serif}
+    .small{font-size:12px}.body{font-size:15px}
+    .heading{font-size:22px;font-weight:600}
+    .thumb{stroke:#303033;stroke-width:1}
+  </style>
+  <clipPath id="photo"><rect width="100" height="76" rx="3"/></clipPath>
+</defs>
+<rect width="1600" height="1120" fill="#0B0B0C"/>
+<text x="55" y="55" fill="#C6AB86" font-size="15" letter-spacing="5">LUMERA / DESIGN SYSTEM</text>
+<text x="55" y="100" class="white" font-size="34">拾光 · 产品界面设计</text>
+<text x="55" y="130" class="muted" font-size="13">DESKTOP EXPERIENCE · DARK CHAMPAGNE EDITION</text>
+<!-- 01 MAIN GALLERY -->
+<g transform="translate(55 165)">
+  <text x="0" y="-17" class="gold small">01 / LIBRARY</text>
+  <rect width="720" height="405" rx="9" class="bg" stroke="#38383B"/>
+  <path d="M0 35H720" class="line"/>
+  <circle cx="17" cy="18" r="4" fill="#ED6A5E"/>
+  <circle cx="31" cy="18" r="4" fill="#E5B451"/>
+  <circle cx="45" cy="18" r="4" fill="#67B77B"/>
+  <text x="65" y="23" class="white small">Lumera</text>
+  <rect x="0" y="35" width="145" height="370" class="panel"/>
+  <text x="17" y="62" class="gold" font-size="15">拾光</text>
+  <text x="17" y="95" class="muted small">图库</text>
+  <rect x="9" y="105" width="127" height="29" rx="5" fill="#C6AB86" opacity=".14"/>
+  <g class="white small">
+    <text x="25" y="124">▦　所有照片</text>
+    <text x="25" y="160">♡　个人收藏</text>
+    <text x="25" y="196">◷　时间轴</text>
+    <text x="25" y="232">⌖　拍摄地图</text>
+    <text x="25" y="268">▷　视频</text>
+    <text x="25" y="304">↓　最近导入</text>
+  </g>
+  <text x="25" y="380" class="muted small">⚙　设置</text>
+  <text x="170" y="67" class="white heading">所有照片</text>
+  <text x="170" y="91" class="muted small">2026年 · 12月</text>
+  <rect x="590" y="47" width="105" height="27" rx="5" class="surface"/>
+  <text x="603" y="65" class="muted small">⌕ 搜索照片</text>
+  <g transform="translate(170 110)">
+    <g clip-path="url(#photo)">
+      <rect width="100" height="76" fill="#8EA9B2"/>
+      <circle cx="72" cy="18" r="11" fill="#F1D9AA"/>
+      <path d="M0 76L30 23 63 68 84 36 100 58V76Z" fill="#526E6E"/>
+    </g>
+  </g>
+  <g transform="translate(280 110)">
+    <rect width="100" height="76" fill="#C0A38B"/>
+    <circle cx="70" cy="20" r="10" fill="#F0D9B7"/>
+    <path d="M0 76L32 31 62 76 85 43 100 65V76Z" fill="#76665C"/>
+  </g>
+  <g transform="translate(390 110)">
+    <rect width="100" height="76" fill="#A4B4A1"/>
+    <path d="M0 76L22 25 52 68 75 20 100 76Z" fill="#536C59"/>
+  </g>
+  <g transform="translate(500 110)">
+    <rect width="100" height="76" fill="#A1AFB9"/>
+    <path d="M0 76L26 18 56 70 83 30 100 76Z" fill="#536577"/>
+  </g>
+  <g transform="translate(610 110)">
+    <rect width="90" height="76" fill="#B7A38D"/>
+    <path d="M0 76L30 27 60 65 80 40 90 65V76Z" fill="#786A5B"/>
+  </g>
+  <text x="170" y="216" class="muted small">2026年 · 11月</text>
+  <g transform="translate(170 230)">
+    <rect width="100" height="76" fill="#A4B4A1"/>
+    <path d="M0 76L30 22 60 70 80 32 100 60V76Z" fill="#596C61"/>
+  </g>
+  <g transform="translate(280 230)">
+    <rect width="100" height="76" fill="#BBA58F"/>
+    <path d="M0 76L20 33 57 66 85 21 100 76Z" fill="#77655D"/>
+  </g>
+  <g transform="translate(390 230)">
+    <rect width="100" height="76" fill="#879EA7"/>
+    <path d="M0 76L30 20 55 70 80 30 100 76Z" fill="#4B6872"/>
+  </g>
+  <g transform="translate(500 230)">
+    <rect width="100" height="76" fill="#C0AD99"/>
+    <path d="M0 76L20 35 58 69 82 25 100 76Z" fill="#776D61"/>
+  </g>
+  <g transform="translate(610 230)">
+    <rect width="90" height="76" fill="#9CAFA2"/>
+    <path d="M0 76L30 23 65 67 90 35V76Z" fill="#607A64"/>
+  </g>
+  <path d="M145 370H720" class="line"/>
+  <text x="170" y="391" class="muted small">1,286 张照片 · 32 部视频</text>
+  <text x="580" y="391" class="gold small">缩略图大小 ━━●━━</text>
+</g>
+<!-- 02 SPACETIME -->
+<g transform="translate(825 165)">
+  <text x="0" y="-17" class="gold small">02 / SPACE &amp; TIME</text>
+  <rect width="720" height="405" rx="9" class="bg" stroke="#38383B"/>
+  <path d="M0 35H720" class="line"/>
+  <circle cx="17" cy="18" r="4" fill="#ED6A5E"/>
+  <circle cx="31" cy="18" r="4" fill="#E5B451"/>
+  <circle cx="45" cy="18" r="4" fill="#67B77B"/>
+  <text x="65" y="23" class="white small">Lumera / 时空</text>
+  <rect x="0" y="35" width="62" height="370" class="panel"/>
+  <g class="muted" font-size="17">
+    <text x="21" y="75">▦</text><text x="21" y="115">♡</text>
+    <text x="21" y="155" fill="#C6AB86">⌖</text><text x="21" y="195">◷</text>
+    <text x="21" y="235">▷</text>
+  </g>
+  <text x="85" y="65" class="white heading">时空相册</text>
+  <text x="85" y="88" class="muted small">探索你的照片与旅行足迹</text>
+  <rect x="80" y="105" width="455" height="205" rx="4" fill="#29372F"/>
+  <path d="M80 130L535 125M80 210L535 205M170 105V310M300 105V310M430 105V310" stroke="#435449" stroke-width="1"/>
+  <path d="M80 170Q170 135 250 175T390 155 535 185" fill="none" stroke="#81917C" stroke-width="17" opacity=".35"/>
+  <path d="M80 270Q170 230 280 264T535 230" fill="none" stroke="#648293" stroke-width="9" opacity=".6"/>
+  <path d="M160 144L245 205 355 166 455 245" fill="none" stroke="#C6AB86" stroke-width="3" stroke-dasharray="7 5"/>
+  <g fill="#C6AB86" stroke="#F0DFBF" stroke-width="2">
+    <circle cx="160" cy="144" r="6"/><circle cx="245" cy="205" r="6"/>
+    <circle cx="355" cy="166" r="6"/><circle cx="455" cy="245" r="6"/>
+  </g>
+  <g class="white small">
+    <text x="169" y="138">地点 A</text><text x="254" y="199">地点 B</text>
+    <text x="365" y="160">地点 C</text><text x="465" y="239">地点 D</text>
+  </g>
+  <rect x="545" y="105" width="165" height="205" rx="4" class="panel"/>
+  <text x="560" y="128" class="white body">当前地点</text>
+  <text x="560" y="148" class="gold small">照片列表 · 36张</text>
+  <g transform="translate(560 165)">
+    <rect width="63" height="48" rx="2" fill="#879EA7"/>
+    <path d="M0 48L20 17 40 44 63 22V48Z" fill="#536B69"/>
+    <rect x="72" width="63" height="48" rx="2" fill="#B69F89"/>
+    <path d="M72 48L95 17 135 48Z" fill="#75675C"/>
+    <rect y="58" width="63" height="48" rx="2" fill="#91A78C"/>
+    <path d="M0 106L23 72 63 106Z" fill="#607A64"/>
+    <rect x="72" y="58" width="63" height="48" rx="2" fill="#9EABB5"/>
+  </g>
+  <rect x="80" y="320" width="630" height="65" rx="4" class="panel"/>
+  <text x="94" y="340" class="white small">旅程时间轴</text>
+  <path d="M105 360H680" stroke="#56565A" stroke-width="2"/>
+  <path d="M105 360H430" stroke="#C6AB86" stroke-width="3"/>
+  <path d="M430 346V376" stroke="#C6AB86" stroke-width="2"/>
+  <circle cx="430" cy="360" r="5" fill="#E5CBA5"/>
+  <g class="muted small">
+    <text x="105" y="380">7月12日</text><text x="280" y="380">7月13日</text>
+    <text x="450" y="380">7月14日</text><text x="640" y="380">7月15日</text>
+  </g>
+  <text x="570" y="65" class="gold small">▶ 播放旅程</text>
+</g>
+<!-- 03 PHOTO VIEWER -->
+<g transform="translate(55 635)">
+  <text x="0" y="-17" class="gold small">03 / PHOTO VIEWER</text>
+  <rect width="720" height="405" rx="9" class="bg" stroke="#38383B"/>
+  <path d="M0 35H720" class="line"/>
+  <text x="20" y="23" class="white small">← 返回图库</text>
+  <text x="360" y="23" class="muted small" text-anchor="middle">IMG_4821.HEIC</text>
+  <text x="680" y="23" class="gold small" text-anchor="end">♡　ⓘ　⋯</text>
+  <rect x="25" y="55" width="490" height="305" rx="3" fill="#899EA4"/>
+  <circle cx="405" cy="105" r="24" fill="#E5D3AE"/>
+  <path d="M25 360L180 160 320 330 420 175 515 290V360Z" fill="#506B65"/>
+  <path d="M25 360L190 245 320 360Z" fill="#344B4B"/>
+  <path d="M25 360L390 255 515 330V360Z" fill="#778B78"/>
+  <rect x="525" y="35" width="195" height="370" class="panel"/>
+  <text x="545" y="70" class="white heading">照片信息</text>
+  <text x="545" y="104" class="muted small">拍摄设备</text>
+  <text x="545" y="124" class="white body">iPhone</text>
+  <path d="M545 138H700" class="line"/>
+  <text x="545" y="163" class="muted small">拍摄时间</text>
+  <text x="545" y="183" class="white body">2026.12.23</text>
+  <path d="M545 198H700" class="line"/>
+  <text x="545" y="223" class="muted small">分辨率</text>
+  <text x="545" y="243" class="white body">4032 × 3024</text>
+  <path d="M545 258H700" class="line"/>
+  <text x="545" y="283" class="muted small">光圈 / 焦距</text>
+  <text x="545" y="303" class="white body">ƒ/1.6 · 26mm</text>
+  <text x="360" y="389" class="muted small" text-anchor="middle">← 上一张　　　1 / 1286　　　下一张 →</text>
+</g>
+<!-- 04 APPEARANCE -->
+<g transform="translate(825 635)">
+  <text x="0" y="-17" class="gold small">04 / APPEARANCE</text>
+  <rect width="720" height="405" rx="9" class="bg" stroke="#38383B"/>
+  <path d="M0 35H720" class="line"/>
+  <text x="22" y="23" class="white small">Lumera / 设置</text>
+  <rect x="0" y="35" width="150" height="370" class="panel"/>
+  <g class="muted small">
+    <text x="20" y="72">通用</text><text x="20" y="108" fill="#C6AB86">外观</text>
+    <text x="20" y="144">图库</text><text x="20" y="180">地图</text>
+    <text x="20" y="216">存储</text><text x="20" y="252">快捷键</text>
+  </g>
+  <text x="175" y="75" class="white heading">外观设置</text>
+  <text x="175" y="112" class="white body">界面模式</text>
+  <rect x="175" y="126" width="145" height="60" rx="5" class="surface" stroke="#C6AB86"/>
+  <rect x="335" y="126" width="145" height="60" rx="5" class="surface"/>
+  <rect x="495" y="126" width="195" height="60" rx="5" class="surface"/>
+  <text x="195" y="162" class="gold small">深色 · 默认</text>
+  <text x="355" y="162" class="white small">浅色</text>
+  <text x="515" y="162" class="white small">跟随系统</text>
+  <text x="175" y="220" class="white body">主题强调色</text>
+  <g>
+    <circle cx="200" cy="260" r="16" fill="#C6AB86" stroke="#E5D5BC" stroke-width="2"/>
+    <circle cx="255" cy="260" r="16" fill="#91AEC8"/>
+    <circle cx="310" cy="260" r="16" fill="#91AA99"/>
+    <circle cx="365" cy="260" r="16" fill="#AC94BD"/>
+    <circle cx="420" cy="260" r="16" fill="#BD8B75"/>
+    <circle cx="475" cy="260" r="16" fill="#999999"/>
+  </g>
+  <text x="175" y="300" class="muted small">香槟金　　雾霾蓝　　鼠尾草　　暮紫　　陶土橙　　石墨灰</text>
+  <text x="175" y="335" class="white small">自定义颜色</text>
+  <rect x="175" y="350" width="340" height="7" rx="3" fill="#343436"/>
+  <rect x="175" y="350" width="120" height="7" rx="3" fill="#C6AB86"/>
+  <circle cx="295" cy="353" r="6" fill="#E7D1AD"/>
+  <rect x="545" y="330" width="145" height="44" rx="6" fill="#C6AB86"/>
+  <text x="617" y="357" fill="#171717" font-size="13" text-anchor="middle">恢复默认</text>
+</g>
+<text x="55" y="1090" class="muted" font-size="12">LUMERA · EVERY MOMENT, IN ITS OWN LIGHT.</text>
+<text x="1545" y="1090" class="gold" font-size="12" text-anchor="end">DESIGN CONCEPT / 01</text>
+</svg>

@@ -1,0 +1,34 @@
+.desktop {--buttons:121px;--caption-button:32px}
+.desktop .tools,.desktop .signature,.desktop .window-buttons,.desktop .map-topbar,.desktop .viewer-topbar {
+  -webkit-app-region:drag;app-region:drag;user-select:none
+}
+.desktop .tools,.desktop .map-topbar,.desktop .viewer-topbar {padding-right:calc(var(--buttons) + 15px)}
+.desktop .find,.desktop .map-topbar a,.desktop button,.desktop input {
+  -webkit-app-region:no-drag;app-region:no-drag
+}
+.desktop .signature {margin-inline:-12px;padding-inline:22px}
+.desktop.folded .signature {margin-inline:-9px;padding-inline:9px}
+.desktop .viewer-topbar {pointer-events:auto}
+.window-buttons {
+  display:flex;position:fixed;right:0;top:0;height:var(--bar,62px);width:var(--buttons);
+  color:#c0c0c4;align-items:center;gap:2px;z-index:115
+}
+.window-buttons::before {content:"";height:15px;width:1px;margin-right:6px;background:#343436}
+.window-buttons button {
+  display:grid;place-items:center;width:var(--caption-button);height:28px;
+  background:none;color:inherit;border:0;border-radius:5px;padding:0;cursor:default
+}
+.window-buttons button:hover {background:#ffffff14;color:white}
+.window-buttons button:last-child:hover {background:#a4343b}
+.window-buttons svg {width:12px;height:12px;fill:none;stroke:currentColor;stroke-width:1.35}
+@media(max-width:950px) {
+ .desktop {--buttons:108px;--caption-button:28px}
+ .desktop .tools {padding-right:calc(var(--buttons) + 6px)}
+}
+@media(max-width:810px) {
+ .desktop .find {width:34px;padding:0 8px;position:relative}
+ .desktop .find input {position:absolute;inset:0;opacity:0;cursor:text}
+ .desktop .find:focus-within {position:absolute;width:170px;right:calc(var(--buttons) + 121px);background:#232323;z-index:2}
+ .desktop .find:focus-within input {position:static;opacity:1}
+ .desktop .tools h1 {font-size:15px}
+}
