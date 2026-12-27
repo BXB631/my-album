@@ -40,8 +40,34 @@ if ($Target -eq 'Mixed') {
 & $compiler @common @mode "/out:$out" @refs $viewer @sources
 if ($LASTEXITCODE) {throw "Build failed: $Target"}
 if ($Target -eq 'App') {
-    & $compiler @common /target:winexe /r:System.Windows.Forms.dll "/out:$root\拾光.exe" "$src\Launcher.cs"
-    if ($LASTEXITCODE) {throw 'Launcher build failed'}
+    $launcher = Join-Path $root '拾光.exe'
+    $source = Join-Path $src 'Launcher.cs'
+    $existing = Get-Item -LiteralPath $launcher -ErrorAction SilentlyContinue
+    if (!$existing -or (Get-Item -LiteralPath $source).LastWriteTimeUtc -gt $existing.LastWriteTimeUtc -or
+        (Get-Item -LiteralPath $icon).LastWriteTimeUtc -gt $existing.LastWriteTimeUtc) {
+        # Compile first, then overwrite in place to preserve the existing file's security label.
+        $tempDir = New-Item -ItemType Directory -Path (Join-Path $bench ([Guid]::NewGuid().ToString()))
+        $temp = Join-Path $tempDir.FullName '拾光.exe'
+        try {
+            & $compiler @common /target:winexe /r:System.Windows.Forms.dll "/out:$temp" $source
+            if ($LASTEXITCODE) {throw 'Launcher build failed'}
+            $bytes = [IO.File]::ReadAllBytes($temp)
+            $mode = if ($existing) { [IO.FileMode]::Open } else { [IO.FileMode]::CreateNew }
+            $output = [IO.File]::Open($launcher,$mode,[IO.FileAccess]::Write,[IO.FileShare]::None)
+            try {
+                $output.Write($bytes,0,$bytes.Length)
+                $output.SetLength($bytes.Length)
+            } finally { $output.Dispose() }
+        } finally {
+            if (Test-Path -LiteralPath $temp) { Remove-Item -LiteralPath $temp }
+            [IO.Directory]::Delete($tempDir.FullName)
+        }
+    }
+    $labels = & "$env:windir\System32\icacls.exe" $launcher
+    if ($LASTEXITCODE) { throw 'Cannot verify launcher permissions' }
+    if ($labels -match 'Low Mandatory Level|低强制级别|低完整性级别|S-1-16-4096\b') {
+        throw "启动器为低完整性，无法正常调用桌面。请检查 $launcher 的完整性标记。"
+    }
 } else {
     Copy-Item -LiteralPath "$app\LumeraView.runtimeconfig.json" -Destination ([IO.Path]::ChangeExtension($out,'runtimeconfig.json')) -Force
 }
