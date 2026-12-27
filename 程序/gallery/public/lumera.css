@@ -50,7 +50,11 @@ body::before {display:none}
 .nav-row .ic:last-child {margin-left:auto;width:14px}
 .rail .directory {margin-top:19px;border-top:1px solid var(--line);padding-top:3px}
 .rail .folder-item {height:32px;padding-left:45px;justify-content:space-between;font-size:13px;color:#bbb;box-shadow:none;transform:none}
-.rail .folder-item.is-month {padding-left:58px}
+.rail .folder-item.is-month {padding-left:30px}
+.rail .folder-item.is-year,.rail .folder-item.is-uncategorized {padding-left:14px;border-radius:4px}
+.rail .folder-item.is-year[aria-expanded=true] {color:var(--accent);background:var(--selected)}
+.rail .is-year[aria-expanded=true] .folder-count {opacity:.9}
+.rail .folder-item[aria-current="location"] {color:var(--accent);background:var(--selected)}
 .rail .folder-item.is-all {display:none}
 .rail .folder-label,.rail .folder-count {font:inherit;color:inherit;background:none;padding:0;border:none}
 .rail .folder-count {font-size:11px;opacity:.65}
@@ -225,3 +229,21 @@ body::before {display:none}
   .viewer-footer-actions button {padding:0 6px;font-size:12px}
   .viewer-hint {max-width:94vw;white-space:normal}
 }
+
+/* The document still scrolls natively. Pointer capture keeps the date visible
+   while holding the thumb, even when the pointer leaves the track. */
+html.has-date-rail {scrollbar-width:none}
+html.has-date-rail::-webkit-scrollbar {display:none}
+#dateRail {position:fixed;right:0;top:var(--bar);bottom:var(--foot);width:14px;
+  touch-action:none;user-select:none;z-index:11;cursor:pointer}
+.in-settings #dateRail,.viewer-open #dateRail,#dateRail[hidden] {display:none}
+.date-thumb {position:absolute;inset:0 3px auto auto;width:6px;border-radius:12px;
+  background:color-mix(in srgb,var(--text) 30%,transparent);transition:width .12s,background .12s}
+#dateRail:hover .date-thumb,#dateRail.dragging .date-thumb {width:9px;background:var(--accent)}
+.date-bubble {position:absolute;right:22px;pointer-events:none;white-space:nowrap;
+  padding:8px 15px;border-radius:24px;box-shadow:0 3px 14px #0003;
+  background:color-mix(in srgb,var(--rail) 93%,transparent);border:1px solid var(--line);
+  color:var(--text);font-size:14px;font-weight:600;font-variant-numeric:tabular-nums;
+  opacity:0;transform:translate(5px,-50%);transition:opacity .15s,transform .15s}
+#dateRail.show-dates .date-bubble {opacity:1;transform:translate(0,-50%)}
+@media (prefers-reduced-motion:reduce) {.date-bubble,.date-thumb {transition:none}}

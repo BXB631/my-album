@@ -54,9 +54,9 @@
       <button class="nav-row" data-kind="video" title="视频" aria-pressed="false"><svg class="ic" aria-hidden="true"><use href="#i-video"/></svg><span>视频</span></button>
       <a class="nav-row" href="/map.html" title="拍摄地图"><svg class="ic" aria-hidden="true"><use href="#i-map"/></svg><span>拍摄地图</span></a>
       <section class="directory">
-        <h2>文件夹</h2>
+        <h2>时间轴</h2>
         <button class="nav-row" id="topbarFolderButton" title="选择照片文件夹"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg><span id="sourceName">打开文件夹</span><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></button>
-        <div id="folderList"></div>
+        <div id="folderList" aria-label="按拍摄时间定位"></div>
         <select hidden id="folderSelect" aria-label="选择月份"></select><span hidden id="sidebarCount"></span>
       </section>
     </nav>
@@ -155,6 +155,10 @@
   <main class="timeline">
     <section id="gallery" class="gallery" aria-live="polite" aria-busy="true"></section>
   </main>
+  <div id="dateRail" aria-hidden="true" hidden>
+    <div class="date-thumb"></div>
+    <div class="date-bubble"></div>
+  </div>
   <footer class="status">
     <div class="scan-bar" id="scanBar" hidden>
       <svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>
@@ -263,6 +267,7 @@
 
   <script src="/desktop-session.js" defer></script>
   <script src="/photo-stream.js" defer></script>
+  <script src="/date-rail.js" defer></script>
   <script src="/app.js" defer></script>
   <script src="/preferences.js" defer></script>
 </body>

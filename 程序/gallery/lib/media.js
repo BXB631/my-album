@@ -1066,8 +1066,18 @@ function buildFolderTree(items) {
   return { folders, uncategorizedCount };
 }
 
-async function buildDirectorySignature(root) {
+function isMediaName(name) {
+  const ext = path.extname(name).toLowerCase();
+  return IMAGE_EXTENSIONS.has(ext) || VIDEO_EXTENSIONS.has(ext);
+}
+
+function mediaSignature(paths) {
+  return crypto.createHash('sha256').update(paths.sort().join('\0')).digest('hex');
+}
+
+async function buildDirectorySignature(root, previous) {
   const entries = [];
+  const files = [];
 
   async function walk(directory) {
     let stat;
@@ -1086,8 +1096,11 @@ async function buildDirectorySignature(root) {
     entries.push(`${relative}|${stat.mtimeMs}`);
 
     for (const entry of directoryEntries) {
-      if (entry.isDirectory() && !entry.name.startsWith('.')) {
+      if (entry.name.startsWith('.')) continue;
+      if (entry.isDirectory()) {
         await walk(path.join(directory, entry.name));
+      } else if (previous && entry.isFile() && isMediaName(entry.name)) {
+        files.push(path.join(directory, entry.name));
       }
     }
   }
@@ -1098,6 +1111,18 @@ async function buildDirectorySignature(root) {
     return null;
   }
 
+  // Imports can preserve directory mtimes. Reuse the names from readdir
+  // rather than opening or statting every photo on each launch.
+  if (previous) {
+    const expected = previous.catalog?.mediaSignature;
+    if (expected) {
+      if (mediaSignature(files) !== expected) return null;
+    } else {
+      // Older snapshots have no name digest. Include hidden Live Photo MOVs.
+      const count = previous.catalog?.files ?? previous.byId.size;
+      if (files.length !== count || !files.every(file => previous.byId.has(encodeId(file)))) return null;
+    }
+  }
   entries.sort();
   return crypto
     .createHash('sha1')
@@ -1372,12 +1397,7 @@ async function runStreamingScan(session, previousLibrary) {
         continue;
       }
 
-      const extension = path.extname(entry.name).toLowerCase();
-
-      if (
-        !IMAGE_EXTENSIONS.has(extension) &&
-        !VIDEO_EXTENSIONS.has(extension)
-      ) {
+      if (!isMediaName(entry.name)) {
         continue;
       }
 
@@ -1572,7 +1592,7 @@ async function startStreamInternal({ force = false } = {}) {
     throw createScanCanceledError();
   }
   if (!force && previous && previous.treeSignature &&
-      previous.treeSignature === await buildDirectorySignature(root)) {
+      previous.treeSignature === await buildDirectorySignature(root, previous)) {
     if (!previous.catalog) {
       previous = await writeLibraryIndex(previous, () => {
         if (generation !== sourceGeneration) throw createScanCanceledError();
@@ -1890,6 +1910,7 @@ async function writeLibraryIndex(library,check) {
       ? [...library.items, ...companions]
       : library.items,
   };
+  payload.mediaSignature = mediaSignature(payload.items.map(item => item.absolutePath));
   try {
     await libraryIndex.save(payload,check);
     return catalogLibrary(library.root);

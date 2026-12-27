@@ -122,12 +122,11 @@ const MIN_SCALE = 1;
 const MAX_SCALE = 5;
 
 let items = [];
-let libraryData = null;
 let activeFolder = 'all';
 let streamState = null;
-let folderNavRevision = -1;
-let folderNavToken = null;
-let folderNavRetry = null;
+let currentMonth = '';
+let beforeUnclassified = null;
+const yearExpansion = new Map();
 let isLoading = false;
 let isChoosingFolder = false;
 let openingMedia = false;
@@ -386,56 +385,38 @@ function updateSource(source) {
     : '更换文件夹';
 }
 
-function getFolderLabel(filter) {
-  if (filter === 'all') {
-    return '全部照片';
-  }
-
-  if (filter === 'unclassified') {
-    return '未分类';
-  }
-
-  if (!libraryData) {
-    return '';
-  }
-
-  if (filter.startsWith('year-')) {
-    const year = Number(filter.slice(5));
-    return `${year} 年`;
-  }
-
-  for (const year of libraryData.folders || []) {
-    for (const month of year.months) {
-      if (month.key === filter) {
-        return `${year.year} 年 ${month.month} 月`;
-      }
+// Build navigation from the same local dates as the visible day headers.
+// A photo can be filed in a different month from the day it was taken.
+function timelineFolders(days) {
+  const years = new Map();
+  for (const day of days) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day.key)) continue;
+    const key = day.key.slice(0, 7);
+    const year = Number(key.slice(0, 4));
+    const month = Number(key.slice(5));
+    if (!years.has(year)) {
+      years.set(year, {year, key: 'year-' + year, label: year + ' 年', count: 0, months: []});
     }
+    const group = years.get(year);
+    group.count += day.count;
+    if (group.months.at(-1)?.key !== key) {
+      group.months.push({key, month, label: month + ' 月', count: 0});
+    }
+    group.months.at(-1).count += day.count;
   }
-
-  return '';
+  return [...years.values()];
 }
 
-function isFolderAvailable(filter) {
-  if (filter === 'all') {
-    return true;
+function markMonth(month, force = false) {
+  if (activeFolder === 'unclassified') return;
+  if (!force && currentMonth === month) return;
+  currentMonth = month;
+  folderList.querySelector('[aria-current]')?.removeAttribute('aria-current');
+  if (month) {
+    const item = folderList.querySelector('[data-folder="' + month + '"]');
+    if (item && !item.parentElement.hidden) item.setAttribute('aria-current', 'location');
   }
-
-  if (!libraryData) {
-    return false;
-  }
-
-  if (filter === 'unclassified') {
-    return libraryData.uncategorizedCount > 0;
-  }
-
-  if (filter.startsWith('year-')) {
-    const year = Number(filter.slice(5));
-    return (libraryData.folders || []).some((entry) => entry.year === year);
-  }
-
-  return (libraryData.folders || []).some((year) =>
-    year.months.some((month) => month.key === filter)
-  );
+  folderSelect.value = month || activeFolder;
 }
 
 function createFolderButton({ key, label, count, className }) {
@@ -443,7 +424,6 @@ function createFolderButton({ key, label, count, className }) {
   button.type = 'button';
   button.className = 'folder-item';
   button.dataset.folder = key;
-  button.setAttribute('aria-pressed', key === activeFolder ? 'true' : 'false');
 
   if (className) {
     button.classList.add(className);
@@ -459,7 +439,7 @@ function createFolderButton({ key, label, count, className }) {
 
   button.append(labelElement, countElement);
   button.addEventListener('click', () => {
-    setActiveFolder(key, { scroll: true });
+    setActiveFolder(key);
   });
 
   return button;
@@ -470,6 +450,18 @@ function addFolderOption(key, label, count) {
   option.value = key;
   option.textContent = `${label}（${count}）`;
   folderSelect.append(option);
+}
+
+function appendYear(year, initialYear) {
+  const row = createFolderButton({...year, className:'is-year'});
+  const months = document.createElement('div');
+  months.id = 'months-' + year.year;
+  row.setAttribute('aria-controls', months.id);
+  if (!yearExpansion.has(year.key)) yearExpansion.set(year.key, year.year === initialYear);
+  months.hidden = !yearExpansion.get(year.key);
+  row.setAttribute('aria-expanded', String(!months.hidden));
+  folderList.append(row, months);
+  return months;
 }
 
 function renderFolderNavigation(data) {
@@ -486,19 +478,13 @@ function renderFolderNavigation(data) {
   );
   addFolderOption('all', '全部照片', data.total);
 
+  const initialYear = Number(stream.visibleDates()?.first.slice(0,4));
   for (const year of data.folders || []) {
-    folderList.append(
-      createFolderButton({
-        key: year.key,
-        label: year.label,
-        count: year.count,
-        className: 'is-year',
-      })
-    );
+    const months = appendYear(year, initialYear);
     addFolderOption(year.key, year.label, year.count);
 
     for (const month of year.months) {
-      folderList.append(
+      months.append(
         createFolderButton({
           key: month.key,
           label: month.label,
@@ -529,7 +515,7 @@ function renderFolderNavigation(data) {
   if (!data.folders?.length && !data.uncategorizedCount) {
     const hint = document.createElement('p');
     hint.className = 'folder-empty';
-    hint.textContent = '暂无年份目录';
+    hint.textContent = data.scanning ? '正在整理时间轴…' : '暂无照片';
     folderList.append(hint);
   }
 
@@ -539,13 +525,13 @@ function renderFolderNavigation(data) {
 
 function updateFolderSelection() {
   paintNavigation();
-  for (const button of folderList.querySelectorAll('.folder-item')) {
+  for (const button of folderList.querySelectorAll('.is-all, .is-uncategorized')) {
     const isActive = button.dataset.folder === activeFolder;
     button.classList.toggle('is-active', isActive);
     button.setAttribute('aria-pressed', isActive ? 'true' : 'false');
   }
 
-  folderSelect.value = activeFolder;
+  folderSelect.value = currentMonth || activeFolder;
 }
 
 function updateSummary() {
@@ -575,27 +561,51 @@ function updateSummary() {
   }
 
   if (activeFolder !== 'all') {
-    parts.push(getFolderLabel(activeFolder));
+    parts.push('未分类');
   }
 
   summary.textContent = parts.join(' · ');
 }
 
-function setActiveFolder(filter, { scroll = false } = {}) {
-  if (!isFolderAvailable(filter)) {
-    filter = 'all';
+async function setActiveFolder(key) {
+  if (isViewerOpen()) closeViewer();
+  if (key.startsWith('year-')) {
+    const row = folderList.querySelector('[data-folder="' + key + '"]');
+    if (!row) return;
+    const months = document.getElementById(row.getAttribute('aria-controls'));
+    const open = months.hidden || activeFolder === 'unclassified';
+    yearExpansion.set(key, open);
+    months.hidden = !open;
+    row.setAttribute('aria-expanded', String(open));
+    markMonth(currentMonth, true);
+    if (!open) return;
   }
-
-  if (filter === activeFolder && !controls.search.value && category === 'all') {
-    updateFolderSelection();
+  if (activeFolder === 'unclassified' && key !== 'all') {
+    const previous = beforeUnclassified;
+    beforeUnclassified = null;
+    activeFolder = 'all';
+    category = previous.category;
+    controls.search.value = previous.query;
+    if (descending !== previous.descending) {
+      descending = previous.descending;
+      localStorage.setItem('lumera.order', descending ? 'desc' : 'asc');
+    }
+    await updateView();
+    if (activeFolder !== 'all' || stream.getState().phase !== 'ready') return;
+    if (key === 'unclassified') {
+      window.scrollTo(0, previous.top);
+      return;
+    }
+  }
+  if (key !== 'all' && key !== 'unclassified') {
+    stopHover();
+    const period = key.replace(/^year-/, '');
+    if (!stream.scrollToPeriod(period)) showToast('当前列表没有这个时间段的照片或视频');
     return;
   }
-
-  if (isViewerOpen()) {
-    closeViewer();
-  }
-
-  activeFolder = filter;
+  beforeUnclassified = key === 'unclassified'
+    ? {category, descending, query:controls.search.value, top:window.scrollY} : null;
+  activeFolder = key;
   category = 'all';
   controls.search.value = '';
   updateView();
@@ -937,87 +947,23 @@ function loadedItemsInViewOrder() {
   return list;
 }
 
-function folderNavIsEmpty() {
-  return (
-    !libraryData ||
-    (!(libraryData.folders || []).length && !libraryData.uncategorizedCount)
-  );
-}
-
-function renderFolderNavFrom(data, revision) {
-  folderNavRevision = revision;
-  libraryData = {
-    total: data.total,
-    folders: data.folders || [],
-    uncategorizedCount: data.uncategorizedCount || 0,
-  };
-
-  if (!isFolderAvailable(activeFolder) && streamState?.grouped) {
-    activeFolder = 'all';
-    stream.setFilter(viewFilter()).catch(() => showToast('切换目录失败，请稍后重试'));
-  }
-
-  renderFolderNavigation(libraryData);
-}
-
-function scheduleFolderNavRetry() {
-  if (folderNavRetry) {
-    return;
-  }
-
-  folderNavRetry = window.setTimeout(() => {
-    folderNavRetry = null;
-
-    if (streamState?.grouped && folderNavIsEmpty()) {
-      folderNavRevision = -1;
-      syncFolderNavigation(streamState);
-    }
-  }, 1500);
-}
-
 function syncFolderNavigation(info) {
-  if (Array.isArray(info.folders) && info.foldersToken !== folderNavToken) {
-    folderNavToken = info.foldersToken || null;
-    renderFolderNavFrom(
-      {
-        total: info.libraryTotal || info.total,
-        folders: info.folders,
-        uncategorizedCount: info.uncategorizedCount || 0,
-      },
-      info.revision
-    );
+  // Keep the previous timeline reachable while browsing unclassified items.
+  if (activeFolder === 'unclassified') {
+    folderList.querySelector('[aria-current]')?.removeAttribute('aria-current');
+    currentMonth = '';
+    updateFolderSelection();
     return;
   }
-
-  if (info.foldersToken && info.foldersToken === folderNavToken) {
-    if (info.grouped && info.libraryTotal) {
-      libraryData = { ...libraryData, total: info.libraryTotal };
-      sidebarCount.textContent = `${info.libraryTotal} 项`;
-    }
-    return;
-  }
-
-  if (!info.grouped) {
-    folderNavRevision = -1;
-    libraryData = { total: info.total, folders: [], uncategorizedCount: 0 };
-    renderFolderNavigation(libraryData);
-    return;
-  }
-
-  if (info.revision === folderNavRevision && !folderNavIsEmpty()) {
-    return;
-  }
-
-  folderNavRevision = info.revision;
-
-  fetchJson('/api/library/summary?folder=all')
-    .then((data) => {
-      renderFolderNavFrom(data, info.revision);
-    })
-    .catch(() => {
-      folderNavRevision = -1;
-      scheduleFolderNavRetry();
-    });
+  const state = stream.getState();
+  currentMonth = '';
+  renderFolderNavigation({
+    total: info.total,
+    folders: info.grouped ? timelineFolders(state.days) : [],
+    scanning: info.scanning,
+    uncategorizedCount: info.uncategorizedCount || 0,
+  });
+  if (info.grouped) markMonth(stream.visibleDates()?.first.slice(0, 7) || '');
 }
 
 function applyStreamState(info) {
@@ -1057,6 +1003,10 @@ const stream = window.createPhotoStream({
     gallery.setAttribute('aria-busy', 'true');
   },
   onStateChange: applyStreamState,
+  onVisibleDates(dates) {
+    markMonth(dates?.first.slice(0, 7) || '');
+    dateRail.updateDates(dates);
+  },
 });
 
 function createStateCard({ icon, title, description, buttonLabel, onAction }) {
@@ -1103,9 +1053,9 @@ function buildEmptyCard() {
     ? createStateCard({
         icon: EMPTY_ICON,
         title: '暂无照片',
-        description: `“${getFolderLabel(activeFolder)}”里还没有图片或视频。<br>可以切换到其他年月，或查看全部照片。`,
+        description: `“未分类”里还没有图片或视频。<br>可以切换到其他年月，或查看全部照片。`,
         buttonLabel: '查看全部照片',
-        onAction: () => setActiveFolder('all', { scroll: true }),
+        onAction: () => setActiveFolder('all'),
       })
     : createStateCard({
         icon: EMPTY_ICON,
@@ -2422,6 +2372,12 @@ viewerStage.addEventListener('click', (event) => {
 
 document.addEventListener('keydown', (event) => {
   if (!isViewerOpen()) {
+    if (event.key === 'Escape' && activeFolder === 'unclassified' && !event.defaultPrevented &&
+        !event.repeat && !document.documentElement.classList.contains('in-settings') &&
+        !document.querySelector('dialog[open]') && !(event.target === controls.search && controls.search.value)) {
+      event.preventDefault();
+      setActiveFolder('unclassified');
+    }
     return;
   }
 
@@ -2526,7 +2482,7 @@ function setChoosingFolder(isChoosing) {
     return;
   }
 
-  chooseFolderButton.textContent = libraryData?.source?.isDefault
+  chooseFolderButton.textContent = streamState?.source?.isDefault
     ? '选择照片文件夹'
     : '更换文件夹';
 }
@@ -2557,6 +2513,8 @@ async function chooseFolder() {
     }
 
     updateSource(data.source);
+    yearExpansion.clear();
+    beforeUnclassified = null;
     activeFolder = 'all';
     gallery.dataset.state = 'loading';
 
@@ -2604,8 +2562,6 @@ async function loadLibrary({ force = false, resetFolder = false } = {}) {
 
   isLoading = true;
 
-  folderNavRevision = -1;
-
   refreshButton.disabled = true;
   refreshButton.classList.add('is-spinning');
   if (force || resetFolder) {
@@ -2615,7 +2571,6 @@ async function loadLibrary({ force = false, resetFolder = false } = {}) {
 
   try {
     if (resetFolder) {
-      folderNavToken = null;
       window.scrollTo({ top: 0 });
     }
     if (resetFolder) {
@@ -2681,7 +2636,7 @@ for (const button of openModeButtons) {
   });
 }
 folderSelect.addEventListener('change', () => {
-  setActiveFolder(folderSelect.value, { scroll: true });
+  setActiveFolder(folderSelect.value);
 });
 
 const controls = {
@@ -2707,7 +2662,7 @@ function paintNavigation() {
     const current = button.dataset.kind === category;
     button.setAttribute('aria-pressed', current && activeFolder === 'all');
     if (current) controls.title.textContent = activeFolder !== 'all'
-      ? getFolderLabel(activeFolder) : button.title;
+      ? '未分类' : button.title;
   }
   controls.sort.setAttribute('aria-pressed', descending);
 }
@@ -2717,10 +2672,11 @@ function updateView() {
   stopHover();
   updateFolderSelection();
   window.scrollTo(0, 0);
-  stream.setFilter(viewFilter()).catch(() => showToast('无法读取图库'));
+  return stream.setFilter(viewFilter()).catch(() => showToast('无法读取图库'));
 }
 
 function browse(kind) {
+  beforeUnclassified = null;
   activeFolder = 'all';
   category = kind;
   controls.search.value = '';
@@ -2831,5 +2787,6 @@ window.chrome?.webview?.addEventListener('message', async event => {
   }
 });
 
+const dateRail = window.installDateRail(stream, stopHover);
 installGalleryTools();
 loadLibrary();

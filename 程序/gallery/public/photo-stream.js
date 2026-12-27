@@ -955,6 +955,7 @@
       if (slices.length) ensureChunks(slices[0].start, slices.at(-1).end);
 
       state.window = windowRange;
+      if (state.grouped) config.onVisibleDates?.(visibleDates());
 
       topSpacer.style.height = `${state.tops[windowRange.start]}px`;
       bottomSpacer.style.height = `${
@@ -1005,6 +1006,34 @@
         uncategorizedCount: state.uncategorizedCount,
         libraryTotal: state.libraryTotal,
       });
+    }
+
+    function visibleDates() {
+      if (!state.grouped || !state.days.length) return null;
+      const {top, bottom, slices} = state.window;
+      let first, last;
+      // Ignore preloaded rows, the sticky date header and the fixed status bar.
+      for (const {block, base} of slices || []) {
+        const range = rowSlice(block, state.metrics, top + state.headerHeight - base, bottom - base);
+        if (range.end <= range.first) continue;
+        first ??= block.key;
+        last = block.key;
+      }
+      return first ? {first, last} : null;
+    }
+
+    function scrollToPeriod(period) {
+      if (!state.grouped) return false;
+      // The day list already follows the active sort and search. Off-screen
+      // headers are virtual, so scroll by layout offsets rather than DOM nodes.
+      const index = state.days.findIndex(day => day.key.startsWith(period + '-'));
+      if (index < 0 || !state.blocks[index]) return false;
+      resetMotion();
+      invalidateGalleryTop();
+      const top = getGalleryDocumentTop() + state.tops[index] - toolbar;
+      window.scrollTo({top: Math.max(0, top), behavior: 'instant'});
+      scheduleRender();
+      return true;
     }
 
     function anchorIdAtTop() {
@@ -1382,6 +1411,8 @@
       refresh() {
         return start({ force: true });
       },
+      scrollToPeriod,
+      visibleDates,
       setFilter,
       setLayout,
       resize,

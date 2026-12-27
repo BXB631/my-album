@@ -38,7 +38,10 @@ function heicSource(item, priority, signal) {
     const version = generation;
     const buffer = await fs.readFile(item.absolutePath, {signal:active});
     active.throwIfAborted();
-    const jpeg = await convertHeic(buffer, 0.92, priority);
+    // Some exports keep the HEIC name after converting to JPEG. Pass the
+    // original JPEG through so sharp can apply its EXIF orientation and ICC.
+    const isJpeg = buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    const jpeg = isJpeg ? buffer : await convertHeic(buffer, 0.92, priority);
     active.throwIfAborted();
     if (version === generation) remember(key, jpeg);
     return jpeg;

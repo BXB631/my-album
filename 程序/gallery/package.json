@@ -1,7 +1,7 @@
 {
   "name": "album-gallery",
   "private": true,
-  "version": "3.1.0",
+  "version": "3.1.1",
   "license": "MIT",
   "dependencies": {
     "@ffmpeg-installer/win32-x64": "^4.1.0",

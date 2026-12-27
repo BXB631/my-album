@@ -6,7 +6,7 @@ using System.Windows.Forms;
 
 [assembly: AssemblyTitle("拾光")]
 [assembly: AssemblyProduct("拾光 · Lumera")]
-[assembly: AssemblyVersion("3.1.0.0")]
+[assembly: AssemblyVersion("3.1.1.0")]
 
 static class Launcher {
     [STAThread]
