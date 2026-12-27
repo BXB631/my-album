@@ -7,6 +7,7 @@ const { spawn } = require('node:child_process');
 const sharp = require('sharp');
 const exifr = require('exifr');
 const MP4Box = require('mp4box');
+const { readMovie, heicSize } = require('./iso-media');
 const { heicSource, clearHeicSources } = require('./heic-source');
 const { getPhotoRoot } = require('./settings');
 const {
@@ -245,11 +246,10 @@ async function collectFiles(directory, scanState) {
   return files;
 }
 
-async function jpegHeader(file, size) {
-  if (size <= 256 * 1024) return fsp.readFile(file);
+async function imageHeader(file, limit) {
   const handle = await fsp.open(file, 'r');
   try {
-    const buffer = Buffer.allocUnsafe(256 * 1024);
+    const buffer = Buffer.allocUnsafe(limit);
     const { bytesRead } = await handle.read(buffer, 0, buffer.length, 0);
     return buffer.subarray(0, bytesRead);
   } finally {
@@ -257,7 +257,7 @@ async function jpegHeader(file, size) {
   }
 }
 
-async function readImageMetadata(absolutePath, size) {
+async function readImageMetadata(absolutePath, size, checkLive) {
   const result = {
     exif: {},
     width: null,
@@ -266,9 +266,20 @@ async function readImageMetadata(absolutePath, size) {
 
   try {
     let metadata;
-    if (/\.jpe?g$/i.test(absolutePath)) {
-      const header = await jpegHeader(absolutePath, size);
-      metadata = await sharp(header).metadata().catch(() => null);
+    // Most phone photos store dimensions near the start. Keep path-based EXIF
+    // reads so offsets outside this prefix still resolve correctly.
+    if (/\.(jpe?g|heic|heif)$/i.test(absolutePath)) {
+      const heic = /\.hei[cf]$/i.test(absolutePath);
+      const limit = heic && !checkLive ? 64 * 1024 : LIVE_PHOTO_HEADER_BYTES;
+      const header = await imageHeader(absolutePath, Math.min(size, limit)).catch(() => null);
+      if (header?.length) {
+        if (checkLive) result.liveIdentifiers = imageIdentifiers(header);
+        // Never send a truncated HEIC to the native decoder.
+        if (heic) metadata = heicSize(header);
+        else if (header[0] === 0xff && header[1] === 0xd8) {
+          metadata = await sharp(header).metadata().catch(() => null);
+        }
+      }
     }
     if (!metadata?.width || !metadata?.height) metadata = await sharp(absolutePath).metadata();
     result.width = metadata.width || null;
@@ -407,6 +418,10 @@ async function readVideoMetadata(absolutePath, signature, extension, fileSize) {
   }
 
   const infoPromise = (async () => {
+    if (extension === '.mov' || extension === '.mp4' || extension === '.m4v') {
+      const movie = await readMovie({ absolutePath, size: fileSize });
+      if (movie) return movie;
+    }
     const probed = await probeVideoWithFfmpeg(absolutePath);
 
     if (probed) {
@@ -579,30 +594,16 @@ function planLivePhotoPairs(names) {
   return { imageCompanion, companionImage };
 }
 
+function imageIdentifiers(header) {
+  const found = header.toString('latin1').match(CONTENT_IDENTIFIER_PATTERN) || [];
+  return [...new Set(found.map(value => value.toLowerCase()))];
+}
+
 async function readImageContentIdentifiers(absolutePath) {
-  let handle;
-
   try {
-    handle = await fsp.open(absolutePath, 'r');
+    return imageIdentifiers(await imageHeader(absolutePath, LIVE_PHOTO_HEADER_BYTES));
   } catch {
     return [];
-  }
-
-  try {
-    const buffer = Buffer.alloc(LIVE_PHOTO_HEADER_BYTES);
-    const { bytesRead } = await handle.read(
-      buffer,
-      0,
-      LIVE_PHOTO_HEADER_BYTES,
-      0
-    );
-    const text = buffer.subarray(0, bytesRead).toString('latin1');
-    const found = text.match(CONTENT_IDENTIFIER_PATTERN) || [];
-    return [...new Set(found.map((value) => value.toLowerCase()))];
-  } catch {
-    return [];
-  } finally {
-    await handle.close().catch(() => {});
   }
 }
 
@@ -893,7 +894,7 @@ async function buildItem(
     liveIdentifiers = cachedMetadata.liveIdentifiers || [];
   } else {
     imageMetadata = isImage
-      ? await readImageMetadata(absolutePath, stat.size)
+      ? await readImageMetadata(absolutePath, stat.size, isLivePhotoImage)
       : { exif: {}, width: null, height: null };
     throwIfScanCanceled(scanState);
 
@@ -909,7 +910,7 @@ async function buildItem(
     throwIfScanCanceled(scanState);
 
     liveIdentifiers = isLivePhotoImage
-      ? await readImageContentIdentifiers(absolutePath)
+      ? imageMetadata.liveIdentifiers ?? await readImageContentIdentifiers(absolutePath)
       : [];
     throwIfScanCanceled(scanState);
 

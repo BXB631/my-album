@@ -5,18 +5,20 @@ const path = require('node:path');
 const {DatabaseSync} = require('node:sqlite');
 const dir = fs.mkdtempSync(path.join(__dirname,'pages-'));
 const file = path.join(dir,'libraries.sqlite');
+// Unpacking SQLite rows loads gallery-view and fixes the data paths at import time.
+Object.assign(process.env,{MY_ALBUM_DATA_DIR:dir,MY_ALBUM_CACHE_DIR:dir});
 const src = new DatabaseSync(path.join(__dirname,'../../程序/data/libraries.sqlite'),{readOnly:true});
 const snapshot = require('./sample-index')(src);
 src.close();
 const {root,items} = snapshot;
 const visible = items.filter(i=>!i.livePhotoCompanion);
-Object.assign(process.env,{MY_ALBUM_DATA_DIR:dir,MY_ALBUM_CACHE_DIR:dir,MY_ALBUM_DEFAULT_PHOTOS:root});
+fs.writeFileSync(path.join(dir,'settings.json'),JSON.stringify({photoRoot:root}));
 const media = require('../../程序/gallery/lib/media');
 const lib = require('../../程序/gallery/lib/library-index');
 const {selectItems} = require('../../程序/gallery/lib/gallery-view');
 const id = item => item.id;
+const db = new DatabaseSync(file);
 async function main() {
-  const db = new DatabaseSync(file);
   db.exec('CREATE TABLE libraries(root TEXT PRIMARY KEY,snapshot TEXT NOT NULL)');
   db.prepare('INSERT INTO libraries VALUES(?,?)').run(root,JSON.stringify(snapshot));
   const size = fs.statSync(file).size;
@@ -122,6 +124,7 @@ async function main() {
 }
 main().catch(e=>{console.error(e);process.exitCode=1}).finally(()=>{
   media.clearLibraryCache();
+  if (db.isOpen) db.close();
   if (path.dirname(fs.realpathSync(dir))===__dirname && path.basename(dir).startsWith('pages-')) fs.rmSync(dir,{recursive:true,force:true});
   process.exit(process.exitCode||0);
 });
