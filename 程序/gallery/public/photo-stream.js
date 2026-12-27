@@ -990,6 +990,7 @@
         grouped: state.grouped,
         total: state.total,
         filled: state.filled,
+        discovered: state.discovered,
         imageCount: state.imageCount,
         videoCount: state.videoCount,
         filter: state.filter,
@@ -1101,6 +1102,7 @@
       state.revision = nextRevision;
       state.total = Number(data.total) || 0;
       state.filled = Number(data.filled) || 0;
+      state.discovered = Number(data.discovered ?? data.total) || 0;
       state.imageCount = Number(data.imageCount) || 0;
       state.videoCount = Number(data.videoCount) || 0;
       state.fromIndex = Boolean(data.fromIndex);
@@ -1147,6 +1149,7 @@
         state.revision,
         state.total,
         state.filled,
+        state.discovered,
         state.available,
         state.days.length,
         state.foldersToken || '',

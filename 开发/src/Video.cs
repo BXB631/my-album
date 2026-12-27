@@ -115,7 +115,7 @@ partial class Viewer {
         }
         FitWorkArea();
         frame.CaptionHeight=fullscreen?0:48;
-        fullToggle.Content=fullscreen?"退出全屏    F11":"全屏    F11";
+        fullToggle.Content=fullscreen?"退出全屏":"全屏";
         PlaceEdges();
         expand.Content=fullscreen?"退出全屏":"全屏";
     }
@@ -187,12 +187,12 @@ partial class Viewer {
         Cleanup(videoTemp);videoTemp=null;videoPath=null;
         controls.Visibility=Visibility.Collapsed;
         mode.Visibility=zoomButton.Visibility=Visibility.Visible;
-        systemButton.Content="系统照片    P";PlaceEdges();
+        systemButton.Content="用 Windows 照片打开";PlaceEdges();
     }
     void ShowVideo(string path,int id){
         videoPath=displayed=path;showingSmall=false;ResetScale();
         mode.Visibility=zoomButton.Visibility=Visibility.Collapsed;
-        controls.Visibility=Visibility.Visible;systemButton.Content="系统播放    P";PlaceEdges();
+        controls.Visibility=Visibility.Visible;systemButton.Content="用外部播放器打开";PlaceEdges();
         transport.Content="播放";transport.IsEnabled=seek.IsEnabled=false;
         seek.Value=0;seek.Maximum=1;clockText.Text="00:00 / --:--";
         stage.Cursor=Cursors.Arrow;

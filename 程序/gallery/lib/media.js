@@ -1483,7 +1483,7 @@ async function runStreamingScan(session, previousLibrary) {
   const treeSignature = signatureEntries.length
     ? crypto.createHash('sha1').update(signatureEntries.join('\n')).digest('hex')
     : null;
-  if (unchanged && session.byId.size === reusableItems.size && previousLibrary.catalog &&
+  if (unchanged && session.byId.size === reusableItems.size && previousLibrary.catalog && !previousLibrary.catalog.transient &&
       previousLibrary.treeSignature === treeSignature && previousLibrary.catalog.current()) {
     publishLibrary(session, previousLibrary, { fromIndex: true });
     libraryCache = session.library;
@@ -2039,6 +2039,30 @@ function clearLibraryCache() {
   streamStart = null;
 }
 
+async function indexUsage() {
+  const current = await getPhotoRoot();
+  const result = libraryIndex.usage();
+  for (const folder of result.folders) {
+    folder.current = folder.root === current;
+    folder.scanning = folder.root === stream?.root && stream.phase === 'scanning';
+  }
+  return result;
+}
+
+function clearIndex(root,token) {
+  if (streamStart || (stream?.root === root && stream.phase === 'scanning')) {
+    throw Object.assign(new Error('图库正在读取，请等待扫描结束后刷新。'), {status:409});
+  }
+  const active = libraryCache?.root === root && libraryCache.catalog;
+  const {copy,compacted} = libraryIndex.remove(root,token,active ? buildDays : null);
+  if (copy) {
+    libraryCache = {...libraryCache,catalog:copy,byId:copy};
+    if (stream?.catalog === active) publishLibrary(stream,libraryCache);
+    active.close();
+  }
+  return {compacted};
+}
+
 async function clearCache(kind) {
   if (kind === 'all' || kind === 'previews') clearHeicSources();
   return cache.clear(kind);
@@ -2465,6 +2489,8 @@ async function updateFavorite(id, enabled) {
 }
 
 module.exports = {
+  indexUsage,
+  clearIndex,
   probeVideoWithFfmpeg,
   updateFavorite,
   viewerList,

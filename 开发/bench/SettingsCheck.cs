@@ -42,7 +42,7 @@ partial class Viewer {
         await Js(@"window.liveCard=document.querySelector('.is-live.is-loaded');
           window.enter=()=>liveCard.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
           window.leave=()=>liveCard.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));
-          [liveCard.title,canHoverPreview()]");
+          [liveCard.dataset.filename,canHoverPreview()]");
         for(int i=0;i<2;i++){
             await Js("enter()");
             await WaitJs("liveCard.classList.contains('is-live-playing')");
@@ -52,10 +52,133 @@ partial class Viewer {
         }
         LogPref("scroll done");
     }
+    async Task CheckScanBar(){
+        await WaitJs("!!streamState");
+        await Js("[streamState.phase,scanText.textContent,scanCount.textContent]");
+        if(await home.ExecuteScriptAsync("streamState.scanning")=="true"){
+            await WaitJs("!scanBar.hidden && scanFill.max>1");
+            await Js("scanCancelButton.click()");
+            await WaitJs("streamState.phase==='canceled' || streamState.phase==='ready'");
+            if(await home.ExecuteScriptAsync("streamState.phase==='canceled'")=="true"){
+                LogPref("PASS scan canceled");
+                await Js("scanCancelButton.click()");
+                await WaitJs("streamState.phase!=='canceled'");
+                LogPref("PASS scan restarted");
+            }
+            for(int i=0;i<120 && await home.ExecuteScriptAsync("streamState.scanning")=="true";i++)
+                await Task.Delay(1000);
+        }
+        await WaitJs("streamState?.phase === 'ready'");
+        await Js(@"window.scanSample = {...streamState, phase:'scanning', scanning:true,
+            source:{...streamState.source,name:'旅行照片与视频'.repeat(12)}, discovered:0, filled:0};
+            window.beforeScan = streamState;
+            applyStreamState(scanSample);");
+        await WaitJs("!scanBar.hidden && scanFill.matches(':indeterminate') && !summary.offsetWidth");
+        await Js("Object.assign(scanSample,{discovered:123456,filled:101234});applyStreamState(scanSample)");
+        foreach(int width in new[]{1060,680}){
+            Width=width;
+            await Task.Delay(350);
+            await WaitJs(@"scanFill.value===101234 && scanFill.max===123456 &&
+                scanBar.scrollWidth<=scanBar.clientWidth && scanCancelButton.offsetWidth>0 &&
+                document.querySelector('.zoom').getBoundingClientRect().right<=innerWidth");
+            LogPref("PASS scan layout "+width);
+        }
+        await Js("applyStreamState({...scanSample,scanning:false,phase:'canceled'})");
+        await WaitJs("scanBar.dataset.mode==='resume' && !scanCancelButton.disabled && gallery.getAttribute('aria-busy')==='false'");
+        await Js("applyStreamState(beforeScan)");
+        await WaitJs("scanBar.hidden && summary.offsetWidth>0");
+        LogPref("PASS scan states");
+    }
+    async Task CheckTheme(){
+        await WaitJs("!!document.querySelector('.is-loaded')");
+        await Js(@"document.querySelector('.prefs').click();
+            document.querySelector('[data-page=appearance]').click();
+            document.querySelector('[data-theme=dark]').click()");
+        await WaitJs("!preferences.hidden && document.documentElement.style.colorScheme==='dark'");
+        await Js(@"document.querySelector('[data-theme=light]').click();backLibrary.click();
+            window.sampleCard=buildErrorCard();document.querySelector('.timeline').prepend(sampleCard)");
+        await WaitJs(@"document.documentElement.style.colorScheme==='light' &&
+            getComputedStyle(sampleCard.querySelector('button')).borderRadius==='6px'");
+        await Js(@"sampleCard.remove();viewer.classList.add('is-open');detailsPanel.hidden=false");
+        await WaitJs(@"getComputedStyle(detailsPanel).borderRadius==='8px' &&
+            getComputedStyle(detailsPanel).backgroundColor===getComputedStyle(document.querySelector('.toast')).backgroundColor");
+        LogPref("PASS library themes and preview");
+        Width=680;Height=430;
+        var core=home.CoreWebView2;
+        await core.CallDevToolsProtocolMethodAsync("Network.enable","{}");
+        await core.CallDevToolsProtocolMethodAsync("Network.setBlockedURLs","{\"urls\":[\"*autonavi.com*\"]}");
+        await Js("location.href='/map.html'");
+        await WaitJs("typeof photoMap==='object' && document.documentElement.style.colorScheme==='light'");
+        await Js(@"renderMap([]);");
+        await WaitJs("mapEmpty.offsetWidth>0 && mapEmpty.scrollWidth<=mapEmpty.clientWidth");
+        await Js(@"mapEmpty.hidden=true;selectPhoto({name:'sample'.repeat(50),id:'sample',latitude:0,longitude:0,thumbUrl:'/assets/icon.png'})");
+        await WaitJs("mapPreview.offsetWidth>0 && mapPreview.scrollWidth<=mapPreview.clientWidth && mapPreviewOpen.offsetWidth>0");
+        await Js("mapPreviewClose.click();document.querySelector('.map-topbar a').click()");
+        await WaitJs("!!document.querySelector('.prefs') && document.documentElement.style.colorScheme==='light'");
+        await Js("resetLook.click()");
+        LogPref("PASS map and gallery return");
+    }
+    async Task CheckIndexes(){
+        await WaitJs("!!document.querySelector('.is-loaded')");
+        await Js("document.querySelector('.prefs').click();document.querySelector('[data-page=storage]').click()");
+        await WaitJs("!!document.querySelector('.index-entry small') && !indexList.inert");
+        await Js("indexList.scrollIntoView();[indexUsage.textContent,document.querySelector('.index-size').textContent]");
+        Width=680;Height=480;
+        await Task.Delay(400);
+        await WaitJs("indexList.clientWidth>0 && indexList.scrollWidth<=indexList.clientWidth");
+        await Js("document.querySelector('.index-entry button').click()");
+        await WaitJs("confirmClean.open && cleanHint.textContent.includes(document.querySelector('.index-entry p').textContent)");
+        await Js("confirmClean.querySelector('[value=cancel]').click()");
+        await WaitJs("!confirmClean.open && !refreshUsage.disabled");
+        await Js("refreshUsage.click()");
+        await WaitJs("!refreshUsage.disabled && !!document.querySelector('.index-entry')");
+        LogPref("PASS index list, compact layout, cancel and refresh");
+    }
     async void CheckSettings(){
         File.WriteAllText("bench/settings.log","start\n");
         try{
             Width=1060;Height=740;
+            var actionSample=Environment.GetEnvironmentVariable("LUMERA_ACTION_SAMPLE");
+            if(!String.IsNullOrEmpty(actionSample)){
+                await WaitJs("!!document.querySelector('.media-card.is-loaded')");
+                if(!Supported(actionSample) || !File.Exists(actionSample))throw new Exception("sample missing");
+                displayed=actionSample;
+                home.Visibility=System.Windows.Visibility.Collapsed;
+                viewerPanel.Visibility=System.Windows.Visibility.Visible;
+                await Task.Delay(500);
+                var stack=(System.Windows.Controls.StackPanel)((System.Windows.Controls.Border)more.Child).Child;
+                foreach(var child in stack.Children){
+                    var b=child as System.Windows.Controls.Button;
+                    if(b==null || !b.Content.ToString().Contains("打开"))continue;
+                    CheckEdges(new System.Windows.Point(440,20));
+                    await Task.Delay(250);
+                    more.IsOpen=true;
+                    await Task.Delay(250);
+                    LogPref("click "+b.Content);
+                    b.RaiseEvent(new System.Windows.RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                    await Task.Delay(1500);
+                    LogPref("result "+info.Text);
+                }
+                return;
+            }
+            if(Environment.GetEnvironmentVariable("LUMERA_SHELL_TEST")=="1"){
+                var sample=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.Windows),"Web","Wallpaper","Spotlight","img14.jpg");
+                var folder=Path.GetFullPath("bench/settings-sandbox/shell-check");
+                Directory.CreateDirectory(folder);
+                foreach(var action in new[]{"reveal","system","photos"}){
+                    if(action!="reveal" && Environment.GetEnvironmentVariable("LUMERA_REVEAL_ONLY")=="1")continue;
+                    var testFile=Path.Combine(folder,"样片 3.0, "+action+".jpg");
+                    if(!File.Exists(testFile))File.Copy(sample,testFile);
+                    try{await LaunchFile(testFile,action);LogPref("launch requested "+action);}
+                    catch(Exception e){LogPref(action+" "+e);}
+                    await Task.Delay(1200);
+                }
+                return;
+            }
+            if(Environment.GetEnvironmentVariable("LUMERA_FILE_MENU")=="1"){await CheckFileMenus();return;}
+            if(Environment.GetEnvironmentVariable("LUMERA_INDEXES")=="1"){await CheckIndexes();return;}
+            if(Environment.GetEnvironmentVariable("LUMERA_THEME")=="1"){await CheckTheme();return;}
+            if(Environment.GetEnvironmentVariable("LUMERA_SCAN")=="1"){await CheckScanBar();return;}
             await WaitJs("document.querySelectorAll('.is-loaded').length>=8");
             if(Environment.GetEnvironmentVariable("LUMERA_WINDOW")=="1"){await CheckWindow();return;}
             if(Environment.GetEnvironmentVariable("LUMERA_VIEWER")=="1"){await CheckInteraction();return;}
@@ -95,8 +218,8 @@ partial class Viewer {
             await Js("[webSize.innerText,storageNotice.innerText,localStorage.getItem('lumera.look')]");
             Width=1060;Height=740;
             await Js("backLibrary.click()");
-            await WaitJs("!![...document.querySelectorAll('.is-loaded')].find(c=>c.title.endsWith('.HEIC'))");
-            string select=@"[...document.querySelectorAll('.is-loaded')].find(c=>c.title.endsWith('.HEIC')).click()";
+            await WaitJs("!![...document.querySelectorAll('.is-loaded')].find(c=>c.dataset.filename.endsWith('.HEIC'))");
+            string select=@"[...document.querySelectorAll('.is-loaded')].find(c=>c.dataset.filename.endsWith('.HEIC')).click()";
             await Js(select);
             for(int i=0;i<180 && (OnHome||showingSmall||photo.Source==null);i++)await Task.Delay(50);
             var src=photo.Source as BitmapSource;

@@ -72,4 +72,80 @@ function open(root,buildDays) {
   }
 }
 
-module.exports = { load, save, indexPath, open };
+function usage() {
+  if (!DatabaseSync || !fs.existsSync(database)) return { bytes: 0, folders: [] };
+  const db = new DatabaseSync(database, { readOnly: true });
+  try {
+    db.exec('PRAGMA busy_timeout=1500; BEGIN');
+    const bytes = fs.statSync(database).size;
+    const free = db.prepare('PRAGMA freelist_count').get().freelist_count *
+      db.prepare('PRAGMA page_size').get().page_size;
+    const tables = new Set(db.prepare("SELECT name FROM sqlite_master WHERE type='table'").all().map(r=>r.name));
+    // SQLite pages and secondary indexes are shared. Apportion live bytes by stored data size.
+    const rows = tables.has('catalogs') ? db.prepare(`
+      SELECT c.root, json_extract(c.header,'$.token') token, json_extract(c.header,'$.total') total,
+        octet_length(c.header) + octet_length(c.root) + coalesce((
+          SELECT sum(length(payload) + 2*octet_length(id) + octet_length(search)
+            + coalesce(octet_length(city),0) + 2*coalesce(octet_length(month),0) + 48)
+          FROM assets WHERE library=c.library),0) weight
+      FROM catalogs c`).all() : [];
+    if (tables.has('libraries')) {
+      for (const row of db.prepare('SELECT root,octet_length(snapshot) weight FROM libraries').all()) {
+        const existing = rows.find(r=>r.root===row.root);
+        if (existing) existing.weight += row.weight;
+        else rows.push({...row,token:'legacy'});
+      }
+    }
+    const sum = rows.reduce((n,row)=>n+row.weight,0);
+    const folders = rows.map(({root,token,total,weight})=>({
+      root,token,total,bytes:Math.round((bytes-free)*weight/Math.max(sum,1))
+    })).sort((a,b)=>b.bytes-a.bytes);
+    return {bytes,folders};
+  } finally { db.close(); }
+}
+
+// Keep just the open folder in memory so scrolling cannot immediately recreate its disk index.
+function sessionCopy(root, buildDays) {
+  const db = new DatabaseSync(':memory:');
+  try {
+    const assets = require('./asset-index');
+    assets.schema(db);
+    db.prepare('ATTACH DATABASE ? AS source').run(database);
+    db.prepare('INSERT INTO main.catalogs SELECT * FROM source.catalogs WHERE root=?').run(root);
+    db.exec(`INSERT INTO main.assets SELECT * FROM source.assets WHERE library IN (SELECT library FROM main.catalogs);
+      DETACH DATABASE source`);
+    const catalog = assets.open(db,root,buildDays);
+    catalog.transient = true;
+    return catalog;
+  } catch (e) { db.close(); throw e; }
+}
+
+function remove(root, token, buildDays) {
+  const stale = () => Object.assign(new Error('索引已变化，请刷新后重试。'), {status:409});
+  if (!DatabaseSync || !fs.existsSync(database)) throw stale();
+  const db = new DatabaseSync(database);
+  let copy;
+  try {
+    db.exec('PRAGMA busy_timeout=500; BEGIN IMMEDIATE');
+    const row = db.prepare("SELECT 1 FROM sqlite_master WHERE name='catalogs'").get() &&
+      db.prepare("SELECT library,json_extract(header,'$.token') token FROM catalogs WHERE root=?").get(root);
+    if (row) {
+      if (row.token !== token) throw stale();
+      if (buildDays) copy = sessionCopy(root,buildDays);
+      db.prepare('DELETE FROM assets WHERE library=?').run(row.library);
+      db.prepare('DELETE FROM catalogs WHERE library=?').run(row.library);
+    }
+    const legacyRows = db.prepare('DELETE FROM libraries WHERE root=?').run(root).changes;
+    if (!row && (!legacyRows || token!=='legacy')) throw stale();
+    db.exec('COMMIT');
+    let compacted = true;
+    try { db.exec('VACUUM'); } catch { compacted = false; }
+    return {copy,compacted};
+  } catch (e) {
+    copy?.close();
+    if (e.errcode===5) throw Object.assign(new Error('索引正在使用，请稍后再试。'),{status:409});
+    throw e;
+  } finally { db.close(); }
+}
+
+module.exports = { load, save, indexPath, open, usage, remove };

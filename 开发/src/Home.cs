@@ -131,6 +131,7 @@ partial class Viewer {
                 else if(msg=="window:state")ResizeFrame();
                 else if(msg=="cache:size" || msg=="cache:clear")BrowserCache(msg=="cache:clear");
                 else if(msg!=null && msg.StartsWith("theme:"))ApplyPalette(msg.Substring(6));
+                else if(msg!=null && msg.StartsWith("file:"))GalleryFileAction(msg);
                 else if(msg!=null && msg.StartsWith("view:"))OpenFromHome(msg);
             };
             core.Navigate(origin+"/");
@@ -255,7 +256,6 @@ partial class Viewer {
         }catch(Exception e){if(!closed && action==homeAction)MessageBox.Show(this,e.Message,"无法打开");}
     }
     void BackToHome(){
-        if(fullscreen)FullScreen();
         if(home==null){Close();return;}
         if(OnHome)return;
         EndZoom();DismissEdges();HideDetails();inLibrary=false;

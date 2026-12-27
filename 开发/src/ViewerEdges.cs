@@ -86,8 +86,8 @@ partial class Viewer {
     bool filmEnabled=true,dismissing;
     bool HasFilm {get{return filmEnabled && ItemCount>0;}}
     bool HasTransport {get{return controls.Visibility==Visibility.Visible;}}
-    void Notice(string message){
-        noticeTime.Stop();info.Text=message;
+    void Notice(string message,double seconds=5){
+        noticeTime.Stop();noticeTime.Interval=TimeSpan.FromSeconds(seconds);info.Text=message;
         notice.Visibility=Visibility.Visible;noticeTime.Start();
     }
     void ClearNotice(){noticeTime.Stop();notice.Visibility=Visibility.Collapsed;}
@@ -154,10 +154,11 @@ partial class Viewer {
     }
     void ToggleFilm(){
         filmEnabled=!filmEnabled;
-        filmToggle.Content=filmEnabled?"隐藏胶片栏    B":"显示胶片栏    B";
+        filmToggle.Content=filmEnabled?"底部胶片栏 · 开":"底部胶片栏 · 关";
         PlaceEdges();
         if(filmEnabled && HasFilm){lower.Update(true,false);UpdateFilm();CheckPointer();}
         else ClearFilm();
+        Notice(filmEnabled?"胶片栏已开启，移到窗口底部可查看":"底部胶片栏已隐藏",1.5);
     }
     void PlaceEdges(){
         if(upper==null || !viewerPanel.IsVisible)return;

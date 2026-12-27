@@ -13,6 +13,8 @@ const folderSelect = document.querySelector('#folderSelect');
 const sidebarCount = document.querySelector('#sidebarCount');
 const scanBar = document.querySelector('#scanBar');
 const scanText = document.querySelector('#scanText');
+const scanFolder = document.querySelector('#scanFolder');
+const scanCount = document.querySelector('#scanCount');
 const scanFill = document.querySelector('#scanFill');
 const scanCancelButton = document.querySelector('#scanCancelButton');
 const directButton = document.querySelector('#directButton');
@@ -235,7 +237,27 @@ function setOpenMode(mode) {
   );
 }
 
-async function openOriginal(item) {
+function desktopFileAction(item,action) {
+  const host=window.chrome.webview;
+  return new Promise((resolve,reject)=>{
+    function finish(error) {
+      clearTimeout(timer);
+      host.removeEventListener('message',receive);
+      if(error) reject(new Error(error));
+      else resolve();
+    }
+    function receive({data}) {
+      if(typeof data!=='string' || !data.startsWith('file-result:')) return;
+      const result=data.slice('file-result:'.length);
+      finish(result==='ok'?null:result);
+    }
+    const timer=setTimeout(()=>finish('文件操作超时，请重试'),20000);
+    host.addEventListener('message',receive);
+    host.postMessage('file:'+action+':'+item.id);
+  });
+}
+
+async function openOriginal(item,action) {
   if (openingMedia) {
     return;
   }
@@ -243,8 +265,12 @@ async function openOriginal(item) {
   openingMedia = true;
 
   try {
+    if (window.lumeraFrame && window.chrome?.webview && (action || item.type==='image')) {
+      await desktopFileAction(item,action || 'system');
+      return;
+    }
     const response = await fetch(
-      `/api/open/${encodeURIComponent(item.id)}`,
+      `/api/open/${encodeURIComponent(item.id)}` + (action ? '?action='+action : ''),
       {
         method: 'POST',
         headers: { Accept: 'application/json' },
@@ -256,6 +282,10 @@ async function openOriginal(item) {
       throw new Error(data?.error || `打开原文件失败（${response.status}）`);
     }
 
+    if (action) {
+      showToast(action==='reveal'?'已在文件资源管理器中定位':'已用系统默认应用打开');
+      return;
+    }
     showToast(
       data.app === 'potplayer'
         ? '已用 PotPlayer 打开原视频'
@@ -529,11 +559,6 @@ function updateSummary() {
     return;
   }
 
-  if (streamState.scanning) {
-    summary.textContent = `正在扫描 · 已发现 ${streamState.total} 项 · 已读取 ${streamState.filled} 项`;
-    return;
-  }
-
   if (!streamState.total) {
     summary.textContent = '0 个项目';
     return;
@@ -649,7 +674,7 @@ function attachLivePreview(card, item) {
     }, wait);
   }
   card.addEventListener('pointerenter', event => {
-    if (event.pointerType === 'touch' || !canHoverPreview() || isViewerOpen()) return;
+    if (event.pointerType === 'touch' || !canHoverPreview() || isViewerOpen() || fileTarget) return;
     stopHover();
     cancelHover = stop;
     delay = setTimeout(() => {
@@ -667,7 +692,6 @@ function createImageCard(item, options = {}) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'media-card is-image';
-  card.title = item.name;
   card.setAttribute('aria-label', `照片：${item.name}`);
 
   const shimmer = document.createElement('span');
@@ -720,7 +744,6 @@ function createVideoCard(item, options = {}) {
   const card = document.createElement('button');
   card.type = 'button';
   card.className = 'media-card is-video';
-  card.title = item.name;
   card.setAttribute('aria-label', `视频：${item.name}`);
 
   const shimmer = document.createElement('span');
@@ -778,9 +801,59 @@ function createMediaCard(item, options = {}) {
       : createImageCard(item, options);
 
   card.__itemKey = itemRenderKey(item);
+  card.dataset.filename = item.name;
+  card.setAttribute('aria-haspopup','menu');
+  card.addEventListener('contextmenu',event=>showFileMenu(event,card,item));
   addFavorite(card, item);
   return card;
 }
+
+const fileMenu = document.querySelector('#fileMenu');
+let fileTarget;
+function hideFileMenu(restore=false) {
+  if (!fileTarget) return;
+  const {card}=fileTarget;
+  fileTarget=null;
+  fileMenu.hidden=true;
+  if (restore && card.isConnected) card.focus({preventScroll:true});
+}
+
+function showFileMenu(event,card,item) {
+  event.preventDefault();
+  stopHover();
+  fileTarget={card,item};
+  document.querySelector('#fileMenuName').textContent=item.name;
+  fileMenu.hidden=false;
+  const rect=card.getBoundingClientRect();
+  const keyboard=!event.clientX && !event.clientY;
+  const x=keyboard?rect.left+12:event.clientX;
+  const y=keyboard?rect.top+12:event.clientY;
+  fileMenu.style.left=Math.max(8,Math.min(x,document.documentElement.clientWidth-fileMenu.offsetWidth-8))+'px';
+  fileMenu.style.top=Math.max(8,Math.min(y,innerHeight-fileMenu.offsetHeight-8))+'px';
+  fileMenu.querySelector('button').focus({preventScroll:true});
+}
+fileMenu.addEventListener('click',event=>{
+  const button=event.target.closest('button');
+  if (!button || !fileTarget) return;
+  const {item}=fileTarget;
+  hideFileMenu(true);
+  openOriginal(item,button.dataset.action);
+});
+fileMenu.addEventListener('keydown',event=>{
+  if (event.key==='Escape' || event.key==='Tab') {
+    if (event.key==='Escape') event.preventDefault();
+    hideFileMenu(true);
+  } else if (['ArrowUp','ArrowDown','Home','End'].includes(event.key)) {
+    event.preventDefault();
+    const items=[...fileMenu.querySelectorAll('button')];
+    const next=items.indexOf(document.activeElement)+(event.key==='ArrowUp'?-1:1);
+    items[event.key==='Home'?0:event.key==='End'?items.length-1:(next+items.length)%items.length].focus();
+  }
+});
+document.addEventListener('pointerdown',event=>{
+  if (fileTarget && !fileMenu.contains(event.target)) hideFileMenu();
+},true);
+for (const name of ['blur','scroll','resize']) window.addEventListener(name,()=>hideFileMenu());
 
 function itemRenderKey(item) {
   if (!item) {
@@ -958,28 +1031,16 @@ function applyStreamState(info) {
     updateSource(info.source);
   }
 
-  if (info.phase === 'error') {
-    summary.textContent = '读取相册失败';
-    setScanning(false);
-    return;
-  }
-
-  if (info.phase === 'canceled') {
-    summary.textContent = `已停止加载 · 已扫描 ${info.filled} 个项目`;
-    setOverlay('resume', `已停止加载，已保留 ${info.filled} 个项目`);
-    return;
-  }
-
-  if (info.scanning) {
-    setOverlay('cancel', `正在扫描照片文件夹… ${info.filled} / ${info.total}`);
-  } else {
-    setScanning(false);
-  }
-
   gallery.dataset.state = info.phase === 'ready' ? 'ready' : 'loading';
-  gallery.setAttribute('aria-busy', info.scanning ? 'true' : 'false');
-
-  updateSummary();
+  gallery.setAttribute('aria-busy', String(info.scanning));
+  if (info.scanning || info.phase === 'canceled') {
+    renderScan(info);
+    if (!info.scanning) return;
+  } else {
+    scanBar.hidden = true;
+    updateSummary();
+    if (info.phase === 'error') return;
+  }
   syncFolderNavigation(info);
 }
 
@@ -2411,54 +2472,48 @@ window.addEventListener('resize', () => {
   applyTransform();
 });
 
-let overlayMode = 'cancel';
-
-function updateScanProgress() {
-  const total = streamState?.total || 0;
-  const filled = streamState?.filled || 0;
-  const percent = total > 0 ? Math.min(100, Math.round((filled / total) * 100)) : 0;
-
-  scanFill.style.width = `${percent}%`;
-}
-
-function setOverlay(mode, message) {
-  overlayMode = mode;
-  scanText.textContent = message;
+function renderScan(info) {
+  const stopped = info.phase === 'canceled';
+  const stopping = !stopped && scanBar.dataset.mode === 'stopping' &&
+    String(info.revision) === scanBar.dataset.revision;
+  const total = info.discovered;
+  const filled = info.filled;
   scanBar.hidden = false;
-  scanCancelButton.disabled = false;
-  scanCancelButton.textContent = mode === 'resume' ? '继续加载' : '停止加载';
-  updateScanProgress();
+  scanBar.dataset.revision = info.revision;
+  scanBar.dataset.mode = stopped ? 'resume' : stopping ? 'stopping' : 'scan';
+  const label = stopped ? '已停止扫描' : stopping ? '正在停止' : total ? '正在读取' : '正在扫描';
+  if (scanText.textContent !== label) scanText.textContent = label;
+  scanFolder.textContent = info.source?.name || '';
+  scanFolder.title = info.source?.path || '';
+  scanCount.textContent = total ? `${filled.toLocaleString()} / ${total.toLocaleString()}` : '';
+  scanCount.title = `已读取 ${filled} 项，已发现 ${total} 项`;
+  if (total || stopped) {
+    scanFill.max = total || 1;
+    scanFill.value = filled;
+  } else {
+    scanFill.removeAttribute('value');
+  }
+  scanCancelButton.disabled = stopping;
+  scanCancelButton.textContent = stopped ? '继续扫描' : '停止扫描';
 }
 
-function setScanning(isScanning, message = '正在扫描照片文件夹…') {
-  if (isScanning) {
-    setOverlay('cancel', message);
+async function stopScanning() {
+  if (scanBar.dataset.mode === 'resume') {
+    await loadLibrary({ force: true });
     return;
   }
-
-  scanBar.hidden = true;
-}
-
-function stopScanning() {
-  if (overlayMode === 'resume') {
-    scanBar.hidden = true;
-    loadLibrary({ force: true });
-    return;
+  const revision = streamState.revision;
+  scanBar.dataset.mode = 'stopping';
+  renderScan(streamState);
+  try {
+    const response = await fetch('/api/scan/cancel', { method: 'POST' });
+    if (!response.ok || !(await response.json()).canceled) throw new Error();
+  } catch {
+    if (streamState.revision !== revision || !streamState.scanning) return;
+    scanBar.dataset.mode = 'scan';
+    renderScan(streamState);
+    showToast('未能停止扫描，请重试');
   }
-
-  scanCancelButton.disabled = true;
-  scanCancelButton.textContent = '正在停止…';
-
-  fetch('/api/scan/cancel', {
-    method: 'POST',
-    headers: { Accept: 'application/json' },
-  })
-    .then(() => {
-      showToast('已停止加载');
-    })
-    .catch(() => {
-      scanBar.hidden = true;
-    });
 }
 
 function setChoosingFolder(isChoosing) {
@@ -2511,7 +2566,7 @@ async function chooseFolder() {
 
     const loaded = await loadLibrary({ resetFolder: true });
 
-    if (loaded) {
+    if (loaded && streamState?.phase === 'ready') {
       showToast('照片文件夹已更新');
     }
   } catch (error) {
@@ -2548,14 +2603,14 @@ async function loadLibrary({ force = false, resetFolder = false } = {}) {
   }
 
   isLoading = true;
-  const hadContent = gallery.dataset.state === 'ready';
 
   folderNavRevision = -1;
 
   refreshButton.disabled = true;
   refreshButton.classList.add('is-spinning');
-  if (force && !hadContent) {
-    setOverlay('cancel', '正在刷新照片文件夹…');
+  if (force || resetFolder) {
+    scanBar.hidden = true;
+    summary.textContent = '正在打开文件夹…';
   }
 
   try {
@@ -2582,13 +2637,14 @@ async function loadLibrary({ force = false, resetFolder = false } = {}) {
       }
     }
 
-    if (force) {
+    if (force && streamState?.phase === 'ready') {
       showToast('已重新扫描照片文件夹');
     }
 
     return true;
   } catch (error) {
     console.error(error);
+    gallery.setAttribute('aria-busy', 'false');
     summary.textContent = '读取相册失败';
     showToast(error.message || '读取相册失败，请稍后重试');
     return false;

@@ -315,7 +315,13 @@ async function loadMap() {
     renderMap(data.items);
   } catch (error) {
     console.error(error);
-    mapSummaryText.textContent = '位置信息读取失败，请刷新页面';
+    mapSummaryText.textContent = '读取失败';
+    mapEmpty.hidden = false;
+    mapEmpty.querySelector('h1').textContent = '无法读取拍摄位置';
+    mapEmpty.querySelector('p').textContent = '请检查照片文件夹是否可用。';
+    const retry = mapEmpty.querySelector('a');
+    retry.textContent = '重新加载';
+    retry.href = location.href;
   }
 }
 

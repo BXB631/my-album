@@ -395,13 +395,11 @@ partial class Viewer : Window {
     }
     void Compare() {
         if(videoPath!=null){SystemVideo();return;}
-        if(displayed==null || IsVideo(displayed))return;
-        try { Process.Start(new ProcessStartInfo("ms-photos:viewer?fileName="+Uri.EscapeDataString(displayed)){UseShellExecute=true}); }
-        catch(Exception e) { MessageBox.Show(e.Message); }
+        OpenSource("photos");
     }
-    void Toggle(){if(videoPath!=null)return;managed=!managed; Load(0);}
+    void Toggle(){if(videoPath!=null)return;managed=!managed; Load(0,true);}
     int navigation;
-    async void Load(int delta) {
+    async void Load(int delta,bool reportColor=false) {
         int target=index+delta;
         if(target<0 || target>=ItemCount)return;
         int move=++navigation;
@@ -462,11 +460,12 @@ partial class Viewer : Window {
             showingSmall=false;displayed=path;shownManaged=apply;
             photo.Visibility=Visibility.Visible;photo.Source=src;LayoutPhoto();ReleaseHeldFrame();
             if(pendingPixels.HasValue){
-                var point=pendingPixels.Value;pendingPixels=null;DoubleTap(point);
+                var point=pendingPixels.Value;ResetScale();DoubleTap(point);
             }
             SetCounter();
-            mode.Content=apply?"色彩管理 [C]":"未转换 [C]";
-            info.Text="";
+            mode.Content=apply?"色彩管理 · 开":"色彩管理 · 关";
+            if(reportColor)Notice(apply?"色彩管理已开启，按照片的颜色配置显示":"色彩管理已关闭，跳过颜色转换",1.5);
+            else info.Text="";
             CheckPair(pairing,id);
             PreparePreview(path);
             if(burst>=2 && hit){
@@ -537,14 +536,17 @@ partial class Viewer : Window {
         if(fit<=0)return;
         if(actual)zoom=1/fit;
         double scale=fit*zoom;
-        zoomButton.Content=zoom==1 && !actual?"实际大小    空格":"适合窗口    空格";
+        zoomButton.Content=actual?"适合窗口":"实际大小 (100%)";
         photo.Width=w*scale; photo.Height=h*scale;
         stage.Cursor=CanPan?Cursors.SizeAll:Cursors.Arrow;
         double x=Math.Max(0,(photo.Width-stage.ActualWidth)/2),y=Math.Max(0,(photo.Height-stage.ActualHeight)/2);
         dx=Math.Min(x,Math.Max(-x,dx)); dy=Math.Min(y,Math.Max(-y,dy));
-        Canvas.SetLeft(photo,(stage.ActualWidth-photo.Width)/2);
-        Canvas.SetTop(photo,(stage.ActualHeight-photo.Height)/2);
-        photo.RenderTransform=new TranslateTransform(dx,dy);
+        double left=(stage.ActualWidth-photo.Width)/2,top=(stage.ActualHeight-photo.Height)/2;
+        Canvas.SetLeft(photo,left);
+        Canvas.SetTop(photo,top);
+        photo.RenderTransform=actual
+            ?new TranslateTransform(Math.Round((left+dx)*dpi.M11)/dpi.M11-left,Math.Round((top+dy)*dpi.M22)/dpi.M22-top)
+            :new TranslateTransform(dx,dy);
         PositionMovie();
     }
     Viewer(string initial) {
@@ -579,6 +581,11 @@ partial class Viewer : Window {
             if(Environment.Version.Major<6){
                 Process.Start(new ProcessStartInfo(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),@"dotnet\dotnet.exe"),"exec \""+typeof(Viewer).Assembly.Location+"\" "+String.Join(" ",args.Select(x=>"\""+x.Replace("\"","")+"\""))){UseShellExecute=false,CreateNoWindow=true});
                 return 0;
+            }
+            if(args.Length==3 && args[0]=="--file-action"){
+                var ext=Path.GetExtension(args[2]).ToLowerInvariant();
+                if(!Supported(args[2]) && !IsVideo(args[2]) && ext!=".gif" && ext!=".avif" && ext!=".webp")return 87;
+                return LumeraShell.Run(args[1],args[2]);
             }
             if(args.Contains("--worker"))return Serve();
             if(args.Contains("--posters"))return VideoSurface.Posters();

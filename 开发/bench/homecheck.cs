@@ -28,7 +28,7 @@ partial class Viewer{
             Note(await home.ExecuteScriptAsync("[summary.textContent,document.querySelectorAll('.has-poster').length,document.querySelectorAll('.poster-error').length]"));
             await home.ExecuteScriptAsync("browse('live');controls.search.value='6469';updateView()");
             await Task.Delay(600);
-            Note(await home.ExecuteScriptAsync("[summary.textContent,document.querySelector('.media-card')?.title]"));
+            Note(await home.ExecuteScriptAsync("[summary.textContent,document.querySelector('.media-card')?.dataset.filename]"));
             await home.ExecuteScriptAsync("document.querySelector('.media-card')?.click()");
             for(int i=0;i<32 && (OnHome || displayed==null);i++)await Task.Delay(250);
             Note("filtered "+Title+" count "+files.Length);
@@ -55,7 +55,7 @@ partial class Viewer{
                 window.enter=c=>c.dispatchEvent(new PointerEvent('pointerenter',{pointerType:'mouse'}));
                 window.leave=c=>c.dispatchEvent(new PointerEvent('pointerleave',{pointerType:'mouse'}));
                 window.stats=()=>{let v=document.querySelector('.card-live-video');return [document.querySelectorAll('.card-live-video').length,v?.muted,v?.currentTime,v?.readyState,!!document.querySelector('.is-live-playing')]};
-                enter(ca[0]);leave(ca[0]);enter(ca[1]);[ca.length,ca[1].title]"));
+                enter(ca[0]);leave(ca[0]);enter(ca[1]);[ca.length,ca[1].dataset.filename]"));
             for(int i=0;i<16;i++){
                 await Task.Delay(380);
                 var r=await home.ExecuteScriptAsync("stats()");Note(r);

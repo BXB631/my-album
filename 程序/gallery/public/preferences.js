@@ -76,50 +76,9 @@
     ['香槟金',35,36,65], ['雾霾蓝',210,30,70], ['鼠尾草绿',145,18,65],
     ['暮紫',270,22,70], ['陶土橙',18,38,65], ['石墨灰',0,0,70]
   ];
-  const defaults = { mode:'dark', hue:35, sat:36, lum:65, shade:7, tint:false };
-  let look = {...defaults};
-  try { Object.assign(look, JSON.parse(localStorage.getItem('lumera.look'))); } catch {}
-  const system = matchMedia('(prefers-color-scheme: light)');
-  const asHex = rgb => '#' + rgb.map(n=>Math.round(n).toString(16).padStart(2,'0')).join('');
-  const tintRgb = (a,b,t) => a.map((v,i)=> v*(1-t)+b[i]*t);
-  function rgb(h,s,l) {
-    l /= 100;
-    const a = s/100*Math.min(l,1-l);
-    return [0,8,4].map(n=>{
-      const k=(n+h/30)%12;
-      return 255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)));
-    });
-  }
-  const luminance = c => c.reduce((v,n,i) => {
-    const x=n/255;
-    return v+[0.2126,0.7152,0.0722][i]*(x<=0.04045?x/12.92:((x+0.055)/1.055)**2.4);
-  },0);
+  const {defaults,look,system,paint:paintTheme,asHex,rgb} = window.lumeraTheme;
   function apply(save=true) {
-    const light = look.mode==='light' || (look.mode==='auto' && system.matches);
-    const raw = rgb(look.hue,look.sat,look.lum);
-    const bg = light ? 250 : Math.round(look.shade*2.55);
-    const gray = (d,l) => {
-      const n = light ? l : bg+d;
-      return tintRgb([n,n,n],raw,look.tint ? .045 : 0);
-    };
-    let accent = raw;
-    const ref = luminance(gray(10,237)) + .05;
-    for (let i=0; i<26; i++) {
-      const a = luminance(accent)+.05;
-      if ((light ? ref/a : a/ref) >= 5) break;
-      accent=tintRgb(accent,light?[0,0,0]:[255,255,255],.08);
-    }
-    const palette = {
-      background:asHex(gray(0,250)), rail:asHex(gray(10,237)), raised:asHex(gray(20,255)),
-      field:asHex(gray(16,228)), active:asHex(gray(47,255)), line:asHex(gray(30,218)),
-      text:light?'#202023':'#f2f2f2', muted:light?'#616168':'#adadb1',
-      ink:light?'#313136':'#dbdbdd', icon:light?'#525257':'#bcbcc0',
-      label:light?'#65656a':'#a1a1a5', accent:asHex(accent), swatch:asHex(raw),
-      hover:light?'#0000000a':'#ffffff0b'
-    };
-    root.classList.toggle('light',light);
-    root.style.colorScheme = light ? 'light' : 'dark';
-    for (const [name,value] of Object.entries(palette)) root.style.setProperty('--'+name,value);
+    const {palette,light} = paintTheme();
     host?.postMessage('theme:'+['text','muted','accent','rail','background','line','field'].map(k=>palette[k]).join(','));
     for (const button of pane.querySelectorAll('[data-theme]')) toggle(button,button.dataset.theme===look.mode);
     for (const [i,button] of [...$('presets').children].entries()) toggle(button,
@@ -145,7 +104,7 @@
   for (const b of pane.querySelectorAll('[data-theme]')) b.onclick=()=>{look.mode=b.dataset.theme;apply();};
   for (const id of ['hue','sat','lum','shade']) $(id).oninput=()=>{look[id]=+$(id).value;apply();};
   $('tint').onclick=()=>{look.tint=!look.tint;apply();};
-  $('resetLook').onclick=()=>{look={...defaults};apply();};
+  $('resetLook').onclick=()=>{Object.assign(look,defaults);apply();};
   system.addEventListener('change',()=>apply(false));
   apply(false);
 
@@ -157,7 +116,7 @@
     $('storageNotice').classList.toggle('error',error);
   }
   function paint() {
-    $('refreshUsage').disabled=busy;
+    $('refreshUsage').disabled=busy || indexesBusy;
     $('quota').disabled=busy||!info;
     if(info){
       $('quota').value=info.limit;
@@ -197,8 +156,77 @@
       host.postMessage(clear?'cache:clear':'cache:size');
     });
   }
+  let indexesBusy=false;
+  function indexNotice(text,error=false) {
+    $('indexNotice').textContent=text;
+    $('indexNotice').classList.toggle('error',error);
+  }
+  function renderIndexes({bytes,folders}) {
+    $('indexUsage').textContent=folders.length+' 个文件夹 · 数据库 '+formatBytes(bytes);
+    $('indexList').replaceChildren(...folders.map(folder=>{
+      const row=document.createElement('div');
+      row.className='index-entry';
+      row.setAttribute('role','listitem');
+      row.innerHTML='<svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>'+
+        '<div class="index-details"><strong></strong><p></p></div>'+
+        '<span class="index-size"></span><button class="soft" type="button">清理索引</button>';
+      const name=folder.root.split(/[\\/]/).filter(Boolean).pop() || folder.root;
+      row.querySelector('strong').textContent=name;
+      if(folder.current || folder.scanning) {
+        const badge=document.createElement('small');
+        badge.textContent=folder.scanning?'扫描中':'当前图库';
+        row.querySelector('strong').after(badge);
+      }
+      row.querySelector('p').textContent=folder.root;
+      const size=row.querySelector('.index-size');
+      size.textContent='约 '+formatBytes(folder.bytes);
+      if(Number.isFinite(folder.total)) size.title=folder.total.toLocaleString()+' 个项目';
+      const button=row.querySelector('button');
+      button.disabled=folder.scanning;
+      button.setAttribute('aria-label','清理索引 '+folder.root);
+      if(folder.scanning) button.title='扫描结束后请刷新';
+      button.onclick=()=>confirm('清理此文件夹的索引？',
+        folder.root+'\n\n仅删除索引，保留原始文件、收藏和媒体缓存。'+
+        (folder.current?'本次仍可浏览，重新打开或刷新图库时会重新扫描。':'下次打开此文件夹时会重新扫描。'),
+        '清理索引',()=>refreshIndexes(folder));
+      return row;
+    }));
+  }
+  async function refreshIndexes(folder) {
+    if(indexesBusy) return;
+    indexesBusy=true;
+    $('indexList').inert=true;
+    paint();
+    indexNotice(folder?'正在清理索引…':'正在读取索引…');
+    let message='',error=false;
+    try {
+      if(folder) {
+        const {root,token}=folder;
+        const response=await fetch('/api/indexes/clear',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({root,token})});
+        const result=await response.json();
+        if(!response.ok) throw new Error(result.error || '清理索引失败');
+        message=result.compacted?'已清理此文件夹的索引。':'已清理索引。数据库暂时无法压缩，空闲空间可供后续索引使用。';
+      }
+    } catch(e) { message=e.message;error=true; }
+    try {
+      const response=await fetch('/api/indexes',{cache:'no-store'});
+      if(!response.ok) throw new Error();
+      const data=await response.json();
+      renderIndexes(data);
+      indexNotice(message || (data.folders.length?'':'暂无文件夹索引。'),error);
+    } catch {
+      $('indexUsage').textContent='';
+      $('indexList').replaceChildren();
+      indexNotice(message+'无法读取索引，请刷新重试。',true);
+    } finally {
+      $('indexList').inert=false;
+      indexesBusy=false;
+      paint();
+    }
+  }
   async function refresh(kind,limit) {
     if(busy)return;
+    if(!kind && !limit) refreshIndexes();
     busy=true;paint();
     notice(kind?'正在清理…':'正在读取…');
     try {
@@ -237,7 +265,7 @@
   };
   for(const button of buttons)button.onclick=()=>{
     const kind=button.dataset.clear;
-    confirm('清理'+names[kind]+'？','原始照片、视频、收藏和设置都会保留。','清理',()=>refresh(kind));
+    confirm('清理'+names[kind]+'？','文件夹索引、原始照片、视频、收藏和设置都会保留。','清理',()=>refresh(kind));
   };
 })();
 

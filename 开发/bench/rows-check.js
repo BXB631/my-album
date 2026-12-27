@@ -8,7 +8,7 @@ function measure(){
  const cards=[...document.querySelectorAll('#gallery .media-card')];
  const visible=cards.filter(c=>{const b=c.getBoundingClientRect();return b.bottom>119&&b.top<innerHeight-42});
  const ready=visible.filter(c=>c.querySelector('img')?.naturalWidth && (c.classList.contains('is-loaded')||c.classList.contains('has-poster')));
- const bad=ready.filter(c=>c.title!==state().items[c.dataset.streamIndex]?.name);
+ const bad=ready.filter(c=>c.dataset.filename!==state().items[c.dataset.streamIndex]?.name);
  return {dom:cards.length,visible:visible.length,ready:ready.length,bad:bad.length,
    errors:cards.filter(c=>c.matches('.has-error,.poster-error')).length,
    header:document.elementFromPoint(innerWidth/2,83)?.closest('.day-header')?.innerText.split('\n')[0]};

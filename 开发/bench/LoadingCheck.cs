@@ -21,8 +21,8 @@ partial class Viewer {
             },32)");
             await Task.Delay(2100);
             note(await home.ExecuteScriptAsync("samples"));
-            note(await home.ExecuteScriptAsync(@"(()=>{const card=[...document.querySelectorAll('.is-image.is-loaded')].find(c=>c.title.endsWith('.HEIC'));if(!card)return 'missing';const img=card.querySelector('img');img.dispatchEvent(new Event('error'));img.dispatchEvent(new Event('load'));return [card.title,card.className,getComputedStyle(img).display]})()"));
-            await home.ExecuteScriptAsync("[...document.querySelectorAll('.is-image.is-loaded')].find(c=>c.title.endsWith('.HEIC')).click()");
+            note(await home.ExecuteScriptAsync(@"(()=>{const card=[...document.querySelectorAll('.is-image.is-loaded')].find(c=>c.dataset.filename.endsWith('.HEIC'));if(!card)return 'missing';const img=card.querySelector('img');img.dispatchEvent(new Event('error'));img.dispatchEvent(new Event('load'));return [card.dataset.filename,card.className,getComputedStyle(img).display]})()"));
+            await home.ExecuteScriptAsync("[...document.querySelectorAll('.is-image.is-loaded')].find(c=>c.dataset.filename.endsWith('.HEIC')).click()");
             bool saw=false;
             for(int i=0;i<500;i++){
                 await Task.Delay(20);

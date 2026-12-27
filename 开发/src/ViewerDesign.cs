@@ -41,7 +41,7 @@ partial class Viewer {
     static StackPanel Row(){
         return new StackPanel{Orientation=Orientation.Horizontal,VerticalAlignment=VerticalAlignment.Center};
     }
-    static ControlTemplate Flat(){
+    static ControlTemplate Flat(string shortcut){
         var border=new FrameworkElementFactory(typeof(Border));
         border.SetValue(Border.CornerRadiusProperty,new CornerRadius(5));
         border.SetValue(Border.BackgroundProperty,new TemplateBindingExtension(Control.BackgroundProperty));
@@ -49,12 +49,24 @@ partial class Viewer {
         var content=new FrameworkElementFactory(typeof(ContentPresenter));
         content.SetValue(ContentPresenter.HorizontalAlignmentProperty,new TemplateBindingExtension(Control.HorizontalContentAlignmentProperty));
         content.SetValue(ContentPresenter.VerticalAlignmentProperty,VerticalAlignment.Center);
-        border.AppendChild(content);
+        if(shortcut==null)border.AppendChild(content);
+        else{
+            var row=new FrameworkElementFactory(typeof(DockPanel));
+            var key=new FrameworkElementFactory(typeof(TextBlock));
+            key.SetValue(DockPanel.DockProperty,Dock.Right);
+            key.SetValue(TextBlock.TextProperty,shortcut);
+            key.SetValue(TextBlock.FontSizeProperty,12.0);
+            key.SetValue(UIElement.OpacityProperty,.65);
+            key.SetValue(FrameworkElement.VerticalAlignmentProperty,VerticalAlignment.Center);
+            row.AppendChild(key);
+            row.AppendChild(content);
+            border.AppendChild(row);
+        }
         return new ControlTemplate(typeof(Button)){VisualTree=border};
     }
-    Button Add(StackPanel bar,string label,Action action,Button button=null){
+    Button Add(StackPanel bar,string label,Action action,Button button=null,string shortcut=null){
         var b=button??new Button();
-        b.Template=Flat();b.Content=label;b.FontSize=13;b.Padding=new Thickness(10,0,10,0);
+        b.Template=Flat(shortcut);b.Content=label;b.FontSize=13;b.Padding=new Thickness(10,0,10,0);
         b.Margin=new Thickness(2,0,2,0);b.Height=32;b.Foreground=ink;b.Background=Brushes.Transparent;
         b.Cursor=Cursors.Hand;b.Focusable=false;b.HorizontalContentAlignment=HorizontalAlignment.Center;
         b.MouseEnter+=delegate{b.Background=hover;};
@@ -162,13 +174,14 @@ partial class Viewer {
                 <Track x:Name='PART_Track' IsDirectionReversed='True' Orientation='Vertical'>
                   <Track.DecreaseRepeatButton><RepeatButton Command='ScrollBar.PageUpCommand' Opacity='0'/></Track.DecreaseRepeatButton>
                   <Track.Thumb><Thumb><Thumb.Template><ControlTemplate TargetType='Thumb'>
-                    <Border Margin='1,0' Background='#505052' CornerRadius='3'/>
+                    <Border Margin='1,0' Background='{DynamicResource ScrollThumb}' Opacity='0.55' CornerRadius='3'/>
                   </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
                   <Track.IncreaseRepeatButton><RepeatButton Command='ScrollBar.PageDownCommand' Opacity='0'/></Track.IncreaseRepeatButton>
                 </Track>
               </ControlTemplate>
             </Setter.Value></Setter>
           </Style>");
+        scroller.Resources["ScrollThumb"]=dim;
         scroller.Resources[typeof(ScrollBar)]=scrollbar;
         var template=(ControlTemplate)System.Windows.Markup.XamlReader.Parse(@"
           <ControlTemplate xmlns='http://schemas.microsoft.com/winfx/2006/xaml/presentation'
@@ -177,15 +190,16 @@ partial class Viewer {
             <Border Height='3' Background='#4A4A4B' CornerRadius='2'/>
             <Track x:Name='PART_Track'>
              <Track.DecreaseRepeatButton><RepeatButton Command='Slider.DecreaseLarge'>
-              <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='#C9AC84' Height='3'/></ControlTemplate></RepeatButton.Template>
+              <RepeatButton.Template><ControlTemplate TargetType='RepeatButton'><Border Background='{DynamicResource PlaybackAccent}' Height='3'/></ControlTemplate></RepeatButton.Template>
              </RepeatButton></Track.DecreaseRepeatButton>
              <Track.Thumb><Thumb Width='12'><Thumb.Template><ControlTemplate TargetType='Thumb'>
-               <Ellipse Fill='#C9AC84' Height='12'/>
+               <Ellipse Fill='{DynamicResource PlaybackAccent}' Height='12'/>
              </ControlTemplate></Thumb.Template></Thumb></Track.Thumb>
              <Track.IncreaseRepeatButton><RepeatButton Command='Slider.IncreaseLarge' Opacity='0'/></Track.IncreaseRepeatButton>
             </Track>
            </Grid>
           </ControlTemplate>");
+        seek.Resources["PlaybackAccent"]=volume.Resources["PlaybackAccent"]=gold;
         seek.Template=volume.Template=template;
     }
     void BuildViewer(DockPanel root,bool fromGallery){
@@ -210,19 +224,21 @@ partial class Viewer {
             if(fullscreen || e.Handled)return;
             if(e.ClickCount==2)Maximize();else DragHome();
         };
-        var options=new StackPanel{Width=184};
-        Add(options,"隐藏胶片栏    B",ToggleFilm,filmToggle);
-        Add(options,"全屏    F11",FullScreen,fullToggle);
-        Add(options,"实际大小    空格",Zoom,zoomButton);
+        var options=new StackPanel{Width=202};
+        // The placement target uses the MDL2 symbol font. Keep popup text independent.
+        System.Windows.Documents.TextElement.SetFontFamily(options,FontFamily);
+        Add(options,"底部胶片栏 · 开",ToggleFilm,filmToggle,"B");
+        Add(options,"全屏",FullScreen,fullToggle,"F11");
+        Add(options,"实际大小 (100%)",Zoom,zoomButton,"空格");
+        Add(options,"色彩管理 · 开",Toggle,mode,"C");
         options.Children.Add(new Border{Height=1,Margin=new Thickness(9,5,9,5),Background=line});
-        Add(options,"色彩管理    C",Toggle,mode);
-        Add(options,"系统照片    P",Compare,systemButton);
-        Add(options,"打开文件    O",()=>Choose(false));
-        Add(options,"打开文件夹    Shift+O",()=>Choose(true));
+        Add(options,"用系统默认应用打开",()=>OpenSource("system"));
+        Add(options,"用 Windows 照片打开",Compare,systemButton,"P");
+        Add(options,"打开文件所在位置",()=>OpenSource("reveal"));
         foreach(var child in options.Children){
             var b=child as Button;if(b!=null)b.HorizontalContentAlignment=HorizontalAlignment.Left;
         }
-        more.PlacementTarget=menu;more.HorizontalOffset=-153;more.VerticalOffset=5;
+        more.PlacementTarget=menu;more.HorizontalOffset=-171;more.VerticalOffset=5;
         more.Child=new Border{Background=panel,BorderBrush=line,BorderThickness=new Thickness(1),CornerRadius=new CornerRadius(9),Padding=new Thickness(6),Child=options};
         var details=new DockPanel{Margin=new Thickness(20,54,14,16)};
         var heading=Row();heading.Margin=new Thickness(0,0,0,8);
@@ -340,7 +356,16 @@ partial class Viewer {
     }
     void ResetScale(){pendingPixels=null;EndZoom();zoom=1;actual=false;dx=dy=0;}
     void Fit(){ResetScale();LayoutPhoto();}
-    void Zoom(){DoubleTap(new Point(stage.ActualWidth/2,stage.ActualHeight/2));}
+    void Zoom(){
+        if(!PrepareZoom())return;
+        if(actual || pendingPixels.HasValue){Fit();return;}
+        var center=new Point(stage.ActualWidth/2,stage.ActualHeight/2);
+        if(showingSmall){pendingPixels=center;return;}
+        var fit=PixelFit((BitmapSource)photo.Source);
+        if(fit<=0)return;
+        SetZoom(1/fit,center);
+        actual=true;LayoutPhoto();
+    }
     double PixelFit(BitmapSource b){
         var host=PresentationSource.FromVisual(this);
         if(host==null)return 0;
@@ -366,7 +391,7 @@ partial class Viewer {
         pendingPixels=null;
         var fit=PixelFit((BitmapSource)photo.Source);
         if(fit<=0)return;
-        SetZoom(Math.Max(1,Math.Min(Math.Max(5,1/fit),factor)),point);
+        SetZoom(Math.Max(Math.Min(1,1/fit),Math.Min(Math.Max(5,1/fit),factor)),point);
     }
     void DoubleTap(Point point){
         if(!PrepareZoom())return;

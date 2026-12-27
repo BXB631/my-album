@@ -170,4 +170,4 @@ function open(db, root, buildDays) {
   return catalog;
 }
 
-module.exports = { open, save, unpack };
+module.exports = { open, save, unpack, schema };

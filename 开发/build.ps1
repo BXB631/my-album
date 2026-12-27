@@ -11,6 +11,8 @@ $common = @('/nologo','/codepage:65001','/platform:x64','/optimize+',"/win32icon
 $refs = @("/lib:$fx\WPF", "/r:$PSScriptRoot\sdk\lib\net462\Microsoft.Web.WebView2.Core.dll", "/r:$PSScriptRoot\sdk\lib\net462\Microsoft.Web.WebView2.Wpf.dll",
     '/r:System.Drawing.dll,PresentationFramework.dll,PresentationCore.dll,WindowsBase.dll,System.Xaml.dll')
 $sources = 'Live.cs','Video.cs','VideoSurface.cs','ViewerDesign.cs','ViewerEdges.cs','Filmstrip.cs','ViewerPage.cs','Home.cs','Preferences.cs' | ForEach-Object {Join-Path $src $_}
+$sources += Join-Path $src 'FileActions.cs'
+$sources += Join-Path $src 'LumeraShell.cs'
 $viewer = Join-Path $src 'Viewer.cs'
 $out = "$app\LumeraView.exe"
 $mode = @('/target:winexe')

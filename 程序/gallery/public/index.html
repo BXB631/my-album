@@ -6,6 +6,7 @@
   <meta name="theme-color" content="#121212">
   <title>拾光 · Lumera</title>
   <link rel="icon" href="/assets/icon.png" type="image/png">
+  <script src="/theme.js"></script>
   <link rel="stylesheet" href="/styles.css">
   <link rel="stylesheet" href="/lumera.css">
   <link rel="stylesheet" href="/window.css">
@@ -118,11 +119,17 @@
         <div class="pref-row" id="webRow">网页缓存<span id="webSize">—</span><button class="soft" data-clear="web" aria-label="清理网页缓存" disabled>清理</button></div>
         <p class="caption" id="webHint">WebView2 单独管理，不计入媒体缓存上限。</p>
         <div class="pref-actions"><span id="storageNotice" role="status"></span><button class="soft" data-clear="all" disabled>清理全部缓存</button></div>
+        <div class="index-heading">
+          <h3>索引管理</h3><span id="indexUsage"></span>
+        </div>
+        <p class="caption">清理全部缓存会保留索引。各文件夹共用数据库，单项占用为估算值。</p>
+        <div id="indexList" role="list" aria-label="文件夹索引"></div>
+        <p class="caption" id="indexNotice" role="status"></p>
       </section>
       <section id="keys" hidden>
         <h2>快捷键</h2>
         <h3>大图查看器</h3>
-        <div class="pref-row">上一张 / 下一张<span><kbd>←</kbd><kbd>→</kbd></span></div><div class="pref-row">原始尺寸 / 适应窗口<span><kbd>Space</kbd></span></div><div class="pref-row">复位<span><kbd>0</kbd></span></div><div class="pref-row">照片信息<span><kbd>I</kbd></span></div><div class="pref-row">播放或停止实况<span><kbd>L</kbd></span></div><div class="pref-row">切换色彩管理<span><kbd>C</kbd></span></div><div class="pref-row">使用系统打开<span><kbd>P</kbd></span></div><div class="pref-row">打开文件 / 文件夹<span><kbd>O</kbd><kbd>Shift + O</kbd></span></div><div class="pref-row">返回图库<span><kbd>Esc</kbd></span></div><h3>视频</h3><div class="pref-row">播放 / 暂停<span><kbd>Space</kbd></span></div><div class="pref-row">静音<span><kbd>M</kbd></span></div><div class="pref-row">全屏<span><kbd>F</kbd></span></div>
+        <div class="pref-row">上一张 / 下一张<span><kbd>←</kbd><kbd>→</kbd></span></div><div class="pref-row">原始尺寸 / 适应窗口<span><kbd>Space</kbd></span></div><div class="pref-row">复位<span><kbd>0</kbd></span></div><div class="pref-row">照片信息<span><kbd>I</kbd></span></div><div class="pref-row">播放或停止实况<span><kbd>L</kbd></span></div><div class="pref-row">显示或隐藏底部胶片栏<span><kbd>B</kbd></span></div><div class="pref-row">切换色彩管理<span><kbd>C</kbd></span></div><div class="pref-row">用 Windows 照片打开<span><kbd>P</kbd></span></div><div class="pref-row">打开文件 / 文件夹<span><kbd>O</kbd><kbd>Shift + O</kbd></span></div><div class="pref-row">返回图库<span><kbd>Esc</kbd></span></div><h3>视频</h3><div class="pref-row">播放 / 暂停<span><kbd>Space</kbd></span></div><div class="pref-row">静音<span><kbd>M</kbd></span></div><div class="pref-row">全屏<span><kbd>F</kbd></span></div>
       </section>
     </div>
     <dialog id="confirmClean" aria-labelledby="cleanLabel">
@@ -146,15 +153,17 @@
   </header>
 
   <main class="timeline">
-    <div class="scan-bar" id="scanBar" hidden>
-      <span class="scan-pulse" aria-hidden="true"></span>
-      <p id="scanText" role="status" aria-live="polite">正在扫描…</p>
-      <span class="scan-track" aria-hidden="true"><span class="scan-fill" id="scanFill"></span></span>
-      <button class="scan-action" id="scanCancelButton" type="button">停止加载</button>
-    </div>
     <section id="gallery" class="gallery" aria-live="polite" aria-busy="true"></section>
   </main>
   <footer class="status">
+    <div class="scan-bar" id="scanBar" hidden>
+      <svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>
+      <span id="scanText" role="status"></span>
+      <span id="scanFolder" dir="auto"></span>
+      <progress id="scanFill" aria-label="已读取的项目"></progress>
+      <span id="scanCount"></span>
+      <button id="scanCancelButton" type="button">停止扫描</button>
+    </div>
     <span id="summary">正在读取照片…</span>
     <div class="zoom">
       <button type="button" class="tool" id="smaller" title="缩小缩略图" aria-label="缩小缩略图" ><svg class="ic" aria-hidden="true"><use href="#i-minus"/></svg></button>
@@ -245,6 +254,11 @@
     </div>
   </div>
 
+  <div class="file-menu" id="fileMenu" role="menu" aria-labelledby="fileMenuName" hidden>
+    <div id="fileMenuName" dir="auto"></div>
+    <button role="menuitem" data-action="system" type="button"><svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-8M15 3h6v6m0-6L11 13"/></svg>用系统默认应用打开</button>
+    <button role="menuitem" data-action="reveal" type="button"><svg class="ic" aria-hidden="true"><use href="#i-folder"/></svg>打开文件所在位置</button>
+  </div>
   <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
   <script src="/desktop-session.js" defer></script>

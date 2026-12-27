@@ -48,6 +48,51 @@ partial class Viewer {
         var e=new KeyEventArgs(Keyboard.PrimaryDevice,PresentationSource.FromVisual(this),Environment.TickCount,Key.Escape){RoutedEvent=Keyboard.PreviewKeyDownEvent};
         RaiseEvent(e);
     }
+    async Task CheckFileMenus(){
+        await WaitJs("!!document.querySelector('.media-card.is-loaded')");
+        await Js(@"window.testCard=[...gallery.querySelectorAll('.media-card.is-loaded')].find(c=>c.getBoundingClientRect().top>65);
+            window.launches=[];window.oldLaunch=desktopFileAction;
+            desktopFileAction=(item,action)=>launches.push(action)");
+        await WaitJs("!!testCard && !gallery.querySelector('.media-card[title]')");
+        var xy=await home.ExecuteScriptAsync(@"(()=>{const r=testCard.getBoundingClientRect();
+            return {x:r.left+24,y:r.top+24,button:'right',clickCount:1}})()");
+        foreach(var type in new[]{"mousePressed","mouseReleased"})
+            await home.CoreWebView2.CallDevToolsProtocolMethodAsync("Input.dispatchMouseEvent","{\"type\":\""+type+"\","+xy.Substring(1));
+        await WaitJs("!fileMenu.hidden && fileMenuName.textContent===testCard.dataset.filename");
+        await Js("fileMenu.querySelector('[data-action=reveal]').click()");
+        await WaitJs("fileMenu.hidden && launches[0]==='reveal'");
+        await Js("testCard.dispatchEvent(new MouseEvent('contextmenu',{clientX:innerWidth-2,clientY:innerHeight-2}))");
+        await WaitJs("fileMenu.getBoundingClientRect().right<=innerWidth && fileMenu.getBoundingClientRect().bottom<=innerHeight");
+        await Js("fileMenu.querySelector('[data-action=system]').click()");
+        await WaitJs("fileMenu.hidden && launches[1]==='system'");
+        await Js("desktopFileAction=oldLaunch");
+        LogPref("PASS thumbnail context menu");
+        await EnterSample(620);await Settled(620);
+        using(var client=Client()){
+            var resolved=await client.DownloadStringTaskAsync(origin+"/api/desktop/file?id="+MediaId(displayed));
+            Expect(resolved==displayed,"gallery resolves the original file");
+        }
+        CheckEdges(new Point(450,20));await Task.Delay(300);
+        more.IsOpen=true;await Task.Delay(350);
+        var box=(Border)more.Child;
+        var buttons=((StackPanel)box.Child).Children.OfType<Button>().ToList();
+        Expect(buttons.All(b=>!b.FontFamily.Source.Contains("MDL2")),"popup text font");
+        var bitmap=new RenderTargetBitmap((int)box.ActualWidth*2,(int)box.ActualHeight*2,192,192,PixelFormats.Pbgra32);
+        bitmap.Render(box);
+        var encoder=new PngBitmapEncoder();
+        encoder.Frames.Add(BitmapFrame.Create(bitmap));
+        using(var file=File.Create("bench/file-menu.png"))encoder.Save(file);
+        EscapeKey();Expect(!more.IsOpen,"popup dismissal");
+        Expect(buttons.Count==7,"seven menu commands");
+        Wheel(stage,120);Zoom();
+        Expect(actual && Math.Abs(zoom*PixelFit((BitmapSource)photo.Source)-1)<.001,"wheel to 100 percent");
+        Zoom();Expect(!actual && zoom==1 && !CanPan,"return to fit");
+        ToggleFilm();Expect(film.Visibility==Visibility.Collapsed,"film hidden");
+        ToggleFilm();Expect(film.Visibility==Visibility.Visible,"film restored");
+        Toggle();await WaitView(()=>!shownManaged,"unmanaged");
+        Toggle();await WaitView(()=>shownManaged,"managed");
+        LogPref("PASS color management");
+    }
     async Task CheckInteraction(){
         muted=true;
         var mid=new Point(530,362);var high=new Point(450,21);var low=new Point(530,710);

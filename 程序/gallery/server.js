@@ -5,6 +5,8 @@ const {
   clearLibraryCache,
   cancelCurrentScan,
   getCacheInfo,
+  indexUsage,
+  clearIndex,
   clearCache,
   getThumbnail,
   getPreview,
@@ -35,6 +37,13 @@ if (process.env.ALBUM3_TOKEN) {
     next();
   });
   const { isFavorite } = require('./lib/gallery-view');
+  app.get('/api/desktop/file', async (req,res,next) => {
+    try {
+      const item=await getItemById(req.query.id);
+      if(!item) return res.sendStatus(404);
+      res.set('Cache-Control','no-store').type('text/plain').send(item.absolutePath);
+    } catch(error) { next(error); }
+  });
   app.get('/api/desktop/info', async (req, res) => {
     const item = await getItemById(req.query.id);
     if (!item) return res.sendStatus(404);
@@ -163,6 +172,19 @@ app.get('/api/cache', async (req, res, next) => {
   } catch (error) {
     next(error);
   }
+});
+
+app.get('/api/indexes', async (req,res,next) => {
+  try { res.set('Cache-Control','no-store').json(await indexUsage()); }
+  catch (error) { next(error); }
+});
+
+app.post('/api/indexes/clear', (req,res,next) => {
+  const {root,token} = req.body || {};
+  if (typeof root!=='string' || !root || typeof token!=='string' || !token)
+    return res.status(400).json({error:'请选择要清理的文件夹索引。'});
+  try { res.json(clearIndex(root,token)); }
+  catch (error) { next(error); }
 });
 
 app.put('/api/cache/limit', async (req, res, next) => {
@@ -299,7 +321,7 @@ app.post('/api/open/:id', async (req, res, next) => {
       return;
     }
 
-    const result = await openOriginal(item);
+    const result = await openOriginal(item,req.query.action);
     res.json({ opened: true, ...result });
   } catch (error) {
     next(error);

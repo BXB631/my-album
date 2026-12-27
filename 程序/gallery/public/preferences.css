@@ -21,7 +21,6 @@ html.light .media-card {background:#dfdfe1}
 html.light .thumb-shimmer {opacity:.1}
 html.light .find {border-color:var(--line)}
 html.light .find:focus-within {border-color:var(--accent)}
-html.light .viewer {color:#f2f2f2;--text:#f2f2f2;--muted:#ccc;--background:#101011}
 #preferences {
   --nav:clamp(164px,18vw,222px);position:fixed;inset:0;z-index:100;display:grid;
   grid-template-columns:var(--nav) minmax(0,1fr);grid-template-rows:var(--bar) minmax(0,1fr);
@@ -102,6 +101,21 @@ html.light .viewer {color:#f2f2f2;--text:#f2f2f2;--muted:#ccc;--background:#1010
 #storage .caption,#storageNotice {font-size:12px;color:var(--muted);margin:9px 0}
 #webRow {margin-top:20px}
 #storage .pref-actions {margin-top:24px}
+.index-heading {display:flex;align-items:baseline;justify-content:space-between;gap:12px;border-top:1px solid var(--line);margin-top:26px;padding-top:22px}
+#storage .index-heading h3 {margin:0;font-size:16px;font-weight:600}
+#indexUsage,.index-size {font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums;white-space:nowrap}
+.index-entry {display:flex;align-items:center;gap:14px;padding:15px 0;border-bottom:1px solid var(--line)}
+.index-entry .ic {color:var(--accent)}
+.index-entry .index-details {flex:1;min-width:0}
+.index-entry strong {font-weight:500;overflow-wrap:anywhere}
+.index-entry small {color:var(--accent);font-size:11px;margin-left:8px;border-radius:4px;background:var(--selected);padding:2px 6px;white-space:nowrap}
+.index-entry p {color:var(--muted);font-size:12px;margin:4px 0 0;overflow-wrap:anywhere;user-select:text}
+#storage #indexNotice.error {color:#db826e}
+#confirmClean #cleanHint {overflow-wrap:anywhere;white-space:pre-line;max-height:45vh;overflow:auto}
+@media(max-width:760px) {
+  .index-entry {gap:9px}
+  .index-entry .ic {display:none}
+}
 #keys .pref-row {min-height:43px;font-size:13px}
 #keys kbd {font:12px 'Segoe UI';display:inline-block;padding:3px 9px;margin-left:6px;background:var(--raised);border-radius:5px;border:1px solid var(--line)}
 #confirmClean {color:var(--text);background:var(--rail);padding:24px;width:360px;border:1px solid var(--line);border-radius:12px;box-shadow:0 16px 60px #0005}

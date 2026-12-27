@@ -102,6 +102,11 @@ partial class Viewer {
         await WebKey("F11",122);BoundsCheck(true);
         await WebKey("Escape",27);BoundsCheck(false);
         await WebKey("F11",122);BoundsCheck(true);
+        await EnterSample(620);await Settled(620);
+        await Task.Delay(370);BoundsCheck(true);
+        BackToHome();await Task.Delay(370);
+        Expect(OnHome,"back to gallery in fullscreen");
+        BoundsCheck(true);
         await WebKey("F11",122);BoundsCheck(false);
         await EnterSample(620);await Settled(620);
         edgeWatch.Stop();upper.Hide(true);lower.Hide(true);

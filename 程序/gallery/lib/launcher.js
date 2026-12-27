@@ -140,22 +140,25 @@ function writeVideoPlaylist(directory, targetPath, videos) {
   return playlistPath;
 }
 
-async function openWithSystem(filePath) {
+async function openWithSystem(filePath, reveal=false) {
   const explorer = path.join(
     process.env.WINDIR || 'C:\\Windows',
     'explorer.exe'
   );
-  await launchProcess(explorer, [filePath]);
+  await launchProcess(explorer, reveal ? ['/select,',filePath] : [filePath]);
   return { app: 'system', appName: '系统默认应用' };
 }
 
-async function openOriginal(item) {
+async function openOriginal(item, action) {
   if (!item || !item.absolutePath || !fs.existsSync(item.absolutePath)) {
     const error = new Error('原始文件不存在');
     error.status = 404;
     throw error;
   }
 
+  if (action === 'reveal' || action === 'system') {
+    return openWithSystem(item.absolutePath,action === 'reveal');
+  }
   if (item.type === 'video') {
     const executable = findPotPlayer();
 
